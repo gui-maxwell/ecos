@@ -645,6 +645,15 @@ body{overflow-x:clip}
 .tl li .art,.trk li .art,.tbl .art{transition:box-shadow .3s}
 .tl li:hover .art.ld,.trk li:hover .art.ld,.tbl tbody tr:hover .art.ld{box-shadow:0 6px 14px -6px rgba(0,0,0,.4)}
 .drawer .hd .art span{color:inherit}
+/* capa real das fases */
+.art.xl{display:block;background:none;border-radius:4px}
+:root[data-theme=dark] .art.xl{background:none}
+.art.xl .gen{display:block;width:100%;height:100%;transition:opacity .45s var(--ease)}
+.art.xl.ld .gen{opacity:0}
+.art.xl img{transform:scale(1.04)}
+.art.xl.ld img{transform:none}
+.heroLP .hcap{display:block;margin-top:14px;font-size:13px;color:var(--tx2);opacity:0;transform:translateY(-4px);transition:opacity .4s var(--ease),transform .4s var(--ease)}
+.heroLP:has(.art.ld) .hcap{opacity:1;transform:none}
 
 </style>
 </head>
@@ -975,9 +984,10 @@ function getTok(){
 
 /* ================= capas dos álbuns ================= */
 /* CV.m: chave da música -> {s: miniatura, m: média, id} ou 0 (o Spotify não tem capa) */
-const CV={m:new Map(),q:[],qs:new Set(),busy:0,n:0,stop:false,t:0};
+const CV={m:new Map(),q:[],qs:new Set(),busy:0,n:0,stop:false,t:0,err:''};
 const pickImg=(im,w)=>{if(!im||!im.length)return null;let b=im[0];for(const i of im)if(Math.abs((i.width||300)-w)<Math.abs((b.width||300)-w))b=i;return b.url};
-const imgOf=im=>im&&im.length?{s:pickImg(im,64),m:pickImg(im,300)}:null;
+const imgOf=im=>im&&im.length?{s:pickImg(im,64),m:pickImg(im,300),l:pickImg(im,640)}:null;
+const srcFor=(cls,v)=>/\bxl\b/.test(cls)?(v.l||v.m):/\b(lg|md)\b/.test(cls)?v.m:v.s;
 async function covLoad(){const v=await dbDo('readonly',s=>s.get('covers'));if(v&&typeof v==='object')for(const k in v)CV.m.set(k,v[k])}
 function covSeed(){for(const s of S.saved)if(s.img)CV.m.set(key(s.track,s.artist),{s:s.imgS||s.img,m:s.img,id:s.id});for(const p of S.plays)if(p.img){const k=key(p.track,p.artist);if(!CV.m.get(k))CV.m.set(k,{s:p.imgS||p.img,m:p.img,id:p.id})}}
 function covPersist(){clearTimeout(CV.t);CV.t=setTimeout(()=>{if(S.demo)return;const o={};for(const[k,v]of CV.m)o[k]=v;dbDo('readwrite',s=>s.put(o,'covers'))},1500)}
@@ -985,10 +995,10 @@ function covReset(){CV.m.clear();CV.q.length=0;CV.qs.clear();CV.stop=false;CV.n=
 const trackId=k=>{const v=CV.m.get(k);return(v&&v.id)||S.M?.ids?.get(k)||null};
 const spOpen=(k,t,a)=>{const id=trackId(k);return id?'https://open.spotify.com/track/'+id:'https://open.spotify.com/search/'+encodeURIComponent(t+' '+a)};
 /* marcação: um quadrado com o ícone de música que vira a capa quando ela chega */
-function art(k,cls=''){const v=CV.m.get(k),src=v?(/\b(lg|md)\b/.test(cls)?v.m:v.s):'';
+function art(k,cls=''){const v=CV.m.get(k),src=v?srcFor(cls,v):'';
   return `<span class="art ${cls}${v?' on':''}" data-ck="${esc(k)}" aria-hidden="true">${ic('music','sm')}${v?`<img src="${esc(src)}" alt="" decoding="async">`:''}</span>`}
 function covPaint(k){const v=CV.m.get(k);
-  for(const el of $$('.art:not(.on)'))if(el.dataset.ck===k){el.classList.remove('wait');if(!v)continue;el.classList.add('on');el.insertAdjacentHTML('beforeend',`<img src="${esc(/\b(lg|md)\b/.test(el.className)?v.m:v.s)}" alt="" decoding="async">`)}}
+  for(const el of $$('.art:not(.on)'))if(el.dataset.ck===k){el.classList.remove('wait');if(!v)continue;el.classList.add('on');el.insertAdjacentHTML('beforeend',`<img src="${esc(srcFor(el.className,v))}" alt="" decoding="async">`)}}
 function covHydrate(root){
   if(S.demo||!CAN||CV.stop||!hasLink())return;
   for(const el of $$('.art:not(.on)',root||document)){const k=el.dataset.ck;if(CV.m.has(k))continue;el.classList.add('wait');if(!CV.qs.has(k)){CV.qs.add(k);CV.q.push(k)}}
@@ -998,18 +1008,31 @@ function covPump(){while(!CV.stop&&CV.busy<3&&CV.q.length){const k=CV.q.shift();
   if(CV.stop&&!CV.busy)for(const el of $$('.art.wait'))el.classList.remove('wait')}
 async function covFetch(k){
   if(CV.n>=600){CV.stop=true;return}
-  const tok=await getTok();if(!tok){CV.stop=true;CV.q.length=0;return}
+  const tok=await getTok();if(!tok){CV.err='não consegui renovar o acesso ao Spotify, conecte de novo';CV.stop=true;CV.q.length=0;return}
   const M=S.M,id=M?.ids?.get(k);let t=null;CV.n++;
   try{
     if(id)t=await api(tok,'/tracks/'+id);
     else{const T=M?.tracks.get(k)||M?.saved.find(s=>s.k===k);if(!T)return;
       const r=await api(tok,'/search?type=track&limit=3&q='+encodeURIComponent(`track:${T.track} artist:${T.artist}`));
       t=(r.tracks?.items||[]).find(x=>(x.artists||[]).some(a=>norm(a.name)===norm(T.artist)))||null}
-  }catch(e){if(e.st===401){TK.v=null;TK.exp=0}if(e.st===401||e.st===403||e.st===429){CV.stop=true;CV.q.length=0}covPaint(k);return}
+  }catch(e){CV.err=e.message;if(e.st===401){TK.v=null;TK.exp=0}if(e.st===401||e.st===403||e.st===429){CV.stop=true;CV.q.length=0}covPaint(k);return}
   const im=imgOf(t?.album?.images);CV.m.set(k,im?{...im,id:t.id}:0);covPersist();covPaint(k);
 }
 document.addEventListener('load',e=>{const t=e.target;if(t.tagName==='IMG'&&t.parentNode?.classList?.contains('art'))t.parentNode.classList.add('ld')},true);
 document.addEventListener('error',e=>{const t=e.target;if(t.tagName==='IMG'&&t.parentNode?.classList?.contains('art')){t.parentNode.classList.remove('on','ld');t.remove()}},true);
+
+/* capa real da fase: a capa da música mais tocada do artista da fase; a arte gerada fica por baixo como reserva */
+function phaseKey(e){
+  if(e._ck!==undefined)return e._ck;const M=S.M;let k=null;
+  if(M.P.length){const d=eraData(M,e);let best=0;for(const[kk,c] of d.trk){const T=M.tracks.get(kk);if(T&&T.artist===e.artist&&c>best){best=c;k=kk}}}
+  if(!k){const d=M.P.length?null:eraData(M,e);const s=(d?d.sv:M.saved).find(x=>x.artist===e.artist);k=s?s.k:null}
+  return e._ck=k;
+}
+function coverR(e){
+  const k=S.demo?null:phaseKey(e);if(!k)return cover(e);const v=CV.m.get(k);
+  return `<span class="cov art xl${v?' on':''}" data-ck="${esc(k)}">${cover(e).replace('class="cov"','class="gen"')}${v?`<img src="${esc(v.l||v.m)}" alt="" decoding="async">`:''}</span>`;
+}
+const lpReal=(e,cls='')=>`<span class="lp ${cls}">${vinyl(e)}${coverR(e)}</span>`;
 
 /* ================= shell, rotas e tema ================= */
 const ROUTES=['inicio','esperando','conectar','arquivo','discografia','faixa','tempo','biblioteca','habitos','dados'];
@@ -1413,11 +1436,11 @@ function viewImported(st){
   ${hasP?statC('Reproduções',nf(M.P.length),nf(M.plays)+' com 30 s ou mais',`data-count="${M.P.length}"`)+statC('Período',dur(span),fmy(M.P[0].t)+' a '+fmy(M.P[M.P.length-1].t))+statC('Artistas',nf(M.artists.size),plural(D.length,'fase','fases'),`data-count="${M.artists.size}"`):''}
   ${statC('Músicas salvas',nf(M.saved.length),M.saved.length?'na biblioteca':'carregue o YourLibrary.json',`data-count="${M.saved.length}"`)}
  </div>
- ${hasP?`<div class="shelf" style="margin-top:28px">${D.slice(-4).map(e=>`<span class="disc" style="width:180px"><span class="lp" style="width:180px">${vinyl(e)}${cover(e)}</span></span>`).join('')}</div>`:''}
+ ${hasP?`<div class="shelf" style="margin-top:28px">${D.slice(-4).map(e=>`<span class="disc" style="width:180px"><span class="lp" style="width:180px">${vinyl(e)}${coverR(e)}</span></span>`).join('')}</div>`:''}
  ${st==='basic'?`<div class="alert w big" style="max-width:760px">${ic('warn')}<span class="grow">Para ver todos os anos, peça o Histórico de streaming estendido na página de privacidade do Spotify.</span></div>`:`<div class="alert big" style="max-width:760px">${ic('info')}<span class="grow">Quer saber o dia exato em que salvou cada música? Conecte também a conta.</span></div>`}
  <div style="display:flex;gap:8px;margin-top:24px;flex-wrap:wrap"><button class="btn pri" data-go="${hasP?'discografia':'biblioteca'}">${st==='basic'?'Ver o que já dá':hasP?'Ver minha discografia':'Ver minha biblioteca'} ${ic('arr','sm')}</button>${st==='basic'?'<button class="btn str" data-act="impForm">Como pedir o estendido</button>':'<button class="btn str" data-go="conectar">Conectar a conta</button>'}</div>
 </div></section>`);
-  for(const d of $$('.disc .lp'))d.classList.add('out');
+  for(const d of $$('.disc .lp'))d.classList.add('out');covHydrate($('#main'));
 }
 function viewEmpty(){
   const I=S.imp;
@@ -1449,7 +1472,7 @@ VIEWS.discografia=()=>{
   <h1 class="h1">${hasP?`<span data-count="${hours}" data-suf=" horas">${nf(hours)} horas</span> de música`:`<span data-count="${M.saved.length}" data-suf=" músicas">${nf(M.saved.length)} músicas</span> salvas`}</h1>
   <p class="lead">Em ${dur(span)}, a sua vida coube em ${plural(D.length,'disco','discos')}. A fase mais longa foi ${esc(longest.artist)}, de ${qLab(longest.from)} a ${qLab(longest.to,1)}.</p>
   <div class="acts"><button class="btn pri" data-act="openNow">Abrir a fase atual</button><button class="btn str" data-act="share">${ic('share','sm')}Compartilhar capa</button></div>
- </div><div class="heroLP">${lpHTML(longest)}</div></div>
+ </div><div class="heroLP">${lpReal(longest)}<span class="hcap">${esc(longest.artist)} · fase ${qLab(longest.from)} – ${qLab(longest.to,1)}</span></div></div>
  <div class="stats" style="margin-top:36px">
   ${hasP?statC('Reproduções',nf(M.plays),'desde '+fmy(M.P[0].t),`data-count="${M.plays}"`):''}
   ${hasP?statC('Artistas',nf(M.artists.size),plural(newA,'novo em ','novos em ')+yN,`data-count="${M.artists.size}"`):statC('Artistas',nf(new Set(M.saved.map(s=>s.artist)).size),'nas curtidas')}
@@ -1458,7 +1481,7 @@ VIEWS.discografia=()=>{
  </div>
  <div class="sechead" id="shelfhead"><div><h2 class="h3">Sua discografia</h2><p>${plural(D.length,'disco','discos')}, do mais antigo ao mais recente. Clique para abrir o lado A.</p></div>
   <div class="nav"><button class="btn str sm" id="shL">${ic('arl','sm')}Anteriores</button><button class="btn str sm" id="shR">Próximos${ic('arr','sm')}</button></div></div>
- <div class="shelf" id="shelf" role="listbox" aria-label="Fases">${D.map((e,i)=>`<button class="disc" role="option" data-i="${i}" aria-pressed="${i===S.era}" aria-selected="${i===S.era}"><span class="lp">${vinyl(e)}${cover(e)}</span><span class="cap">${esc(e.artist)}<span class="badge b">Aberto</span></span></button>`).join('')}</div>
+ <div class="shelf" id="shelf" role="listbox" aria-label="Fases">${D.map((e,i)=>`<button class="disc" role="option" data-i="${i}" aria-pressed="${i===S.era}" aria-selected="${i===S.era}"><span class="lp">${vinyl(e)}${coverR(e)}</span><span class="cap">${esc(e.artist)}<span class="badge b">Aberto</span></span></button>`).join('')}</div>
  <div class="card phase" id="phase">${phaseHTML()}</div>
 </div></section>`);
   const sh=$('#shelf');
@@ -1468,7 +1491,7 @@ VIEWS.discografia=()=>{
   $('#shR').onclick=()=>sh.scrollBy({left:sh.clientWidth*.8,behavior:'smooth'});
   sh.addEventListener('click',e=>{const b=e.target.closest('.disc');if(b)selectEra(+b.dataset.i)});
   sh.addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();const n=clamp(S.era+(e.key==='ArrowRight'?1:-1),0,D.length-1);selectEra(n);sh.querySelectorAll('.disc')[n].focus()}});
-  covHydrate($('#phase'));
+  covHydrate($('#main'));
   requestAnimationFrame(()=>{const b=sh.querySelector('[aria-pressed=true]');if(b)sh.scrollLeft=b.offsetLeft-sh.offsetLeft-(sh.clientWidth-b.offsetWidth)/2;navUpd()});
 };
 function selectEra(i){
@@ -1910,6 +1933,7 @@ VIEWS.dados=()=>{
   ${fileLib.length?`<div class="src"><span class="fi" style="width:32px;height:36px;border-radius:6px;border:1.5px solid var(--line2);display:flex;align-items:flex-end;justify-content:center;padding-bottom:4px"><i style="font-style:normal;font-size:8px;font-weight:700;color:#fff;background:var(--pri);border-radius:3px;padding:1px 3px">JSON</i></span><div><b style="font-weight:500">YourLibrary.json</b><div class="muted" style="font-size:12px">${plural(fileLib.length,'música','músicas')} da biblioteca</div></div><button class="x" data-act="rmLib" aria-label="Remover biblioteca">${ic('trash','sm')}</button></div>`:''}
  </div>
  <div class="card"><div class="rowb"><div><h3 class="h4">Conta Spotify</h3><p class="muted" style="margin-top:4px">${conn?plural(apiLib.length,'curtida com data','curtidas com data')+(S.top?.at?', atualizadas em '+fd(S.top.at):''):'Não conectada. Conecte para ver quando salvou cada música.'}</p></div>${conn?'<span class="badge g dot">Conectada</span>':''}</div>
+  ${conn?`<p class="muted" style="margin-top:8px;font-size:13px">${hasLink()?'Capas: '+plural([...CV.m.values()].filter(Boolean).length,'guardada','guardadas')+' neste aparelho.':'Conecte de novo para o Ecos buscar as capas dos álbuns.'}${CV.err?' Última falha ao buscar capas: '+esc(CV.err)+'.':''}</p>`:''}
   <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">${conn?'<button class="btn str sm" data-go="conectar">'+ic('refresh','sm')+'Atualizar curtidas</button><button class="btn ghost sm" data-act="disc">Desconectar</button>':'<button class="btn pri sm" data-go="conectar">Conectar a conta</button>'}</div></div>
  <div class="card"><h3 class="h4">Neste aparelho</h3><p class="muted" style="margin-top:4px" id="stor">Calculando o espaço usado…</p></div>
  <div class="card"><div class="rowb"><div><h3 class="h4">Apagar tudo deste aparelho</h3><p class="muted" style="margin-top:4px">Remove histórico, curtidas e conexão. Seu Spotify não é afetado.</p></div><button class="btn dngs" data-act="wipe">${ic('trash','sm')}Apagar meus dados</button></div></div>`}
