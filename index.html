@@ -684,6 +684,11 @@ body{overflow-x:clip}
 @media (max-width:760px){.trends{grid-template-columns:1fr}.tbars{gap:4px}.tl.yr li{grid-template-columns:38px 36px 1fr auto}}
 .trends.odd .trend:first-child{grid-column:1/-1}
 .trends.odd .trend:first-child .tbars{height:140px}
+/* contar por */
+.baserow{display:flex;justify-content:flex-end;margin-bottom:20px}
+.base{display:flex;align-items:center;gap:10px;flex:none}
+.base .lab{white-space:nowrap}
+@media (max-width:760px){.baserow{justify-content:stretch;margin-bottom:16px}.base{width:100%;flex-direction:column;align-items:stretch;gap:8px}.base .seg{display:flex;width:100%}.base .seg button{flex:1}.headrow .base{width:100%}}
 
 </style>
 </head>
@@ -739,7 +744,7 @@ const DEFAULT_CID='8444330afb204825a568bdcf3ddecacb';
 const SITE='https://gui-maxwell.github.io/ecos/';
 const REDIR=CAN?location.origin+location.pathname.replace(/index\.html$/,''):SITE;
 const S={plays:[],saved:[],demo:false,top:null,M:null,era:0,sel:null,day:null,wmode:'h',
-  lib:{q:'',year:'',sort:'added',dir:-1,only:'saved',page:0},imp:{state:'form'},conn:{state:'form'},theme:'light',share:'sq'};
+  lib:{q:'',year:'',sort:'added',dir:-1,only:'saved',page:0},imp:{state:'form'},conn:{state:'form'},base:(()=>{try{return localStorage.getItem('ecos_base')||'auto'}catch(e){return'auto'}})(),theme:'light',share:'sq'};
 
 /* ================= ícones ================= */
 const IP={
@@ -938,7 +943,9 @@ function build(){
 }
 function eras(M){
   /* fases saem do histórico do arquivo; sem arquivo, das curtidas (que voltam anos), e só então das poucas músicas guardadas pela conexão */
-  const hasFile=M.P.some(p=>p.plat!=='API');M.src=hasFile||!M.savedQ.size?'P':'S';
+  const hasFile=M.P.some(p=>p.plat!=='API'),canP=M.P.length>0,canS=M.savedQ.size>0;
+  M.hasFile=hasFile;M.canBoth=canS&&M.P.length>=30;
+  M.src=S.base==='P'&&canP?'P':S.base==='S'&&canS?'S':(hasFile||!canS?'P':'S');
   const src=M.src==='P'?M.quarters:M.savedQ,out=[];
   for(const q of [...src.keys()].sort((a,b)=>a-b)){
     const Q=src.get(q),tot=[...Q.values()].reduce((a,b)=>a+b,0),[a,v]=top(Q,1)[0],L=out[out.length-1];
@@ -1261,6 +1268,16 @@ function ddOpen(b){
 document.addEventListener('click',e=>{const b=e.target.closest('.dd');if(b)ddOpen(b)});
 document.addEventListener('keydown',e=>{const b=e.target.closest&&e.target.closest('.dd');if(b&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();ddOpen(b)}});
 
+/* ================= contar por: escutas ou curtidas (vale para o site todo) ================= */
+function setBase(v){
+  const M=S.M;if(!M)return;S.base=v;ls.set('ecos_base',v);
+  M.eras=eras(M);M._d=null;S.era=Math.max(0,discs(M).length-1);
+  S.wmode=M.src==='P'?'h':'s';S.wmodeUser=true;
+}
+function baseSeg(a,b,label){const M=S.M;if(!M||!M.canBoth)return'';
+  return `<div class="base">${label?`<span class="lab">${esc(label)}</span>`:''}${seg('base',[['P',a],['S',b]],M.src)}</div>`}
+function bindBase(after){initSegs($('#main'),(n,v)=>{if(n!=='base')return;setBase(v);const y=scrollY;VIEWS[route]();shell();stagger();countUps($('#main'));scrollTo(0,y);after&&after()})}
+
 /* ================= A · entrada ================= */
 const HERO_E={artist:'Os Cometas',from:2017*4+2,to:2018*4+2,pal:2,st:2};
 const opt=(icn,t,d,btn)=>`<article class="opt"><span class="ic">${ic(icn)}</span><h3 class="h4">${t}</h3><p>${d}</p>${btn}</article>`;
@@ -1521,16 +1538,18 @@ VIEWS.discografia=()=>{
   const M=S.M,D=discs(M),hasP=M.src==='P'&&M.P.length>0;
   if(!D.length){main(`<section class="view"><div class="wrap">${demoBanner()}${empty('disc','Ainda sem fases','As fases aparecem quando há histórico de reprodução ou curtidas com data.','<button class="btn pri" data-go="arquivo">Carregar o histórico</button>')}</div></section>`);return}
   const longest=[...D].sort((a,b)=>(b.to-b.from)-(a.to-a.from)||b.v-a.v)[0];
-  const span=M.t1-M.t0,yN=new Date(M.t1).getFullYear();
+  const LK=M.saved.filter(x=>x.added!=null),T0=hasP?M.P[0].t:LK.length?Math.min(...LK.map(x=>x.added)):M.t0,T1=hasP?M.P[M.P.length-1].t:LK.length?Math.max(...LK.map(x=>x.added)):M.t1;
+  const span=T1-T0,yN=new Date(T1).getFullYear();
   const newA=[...M.artists.values()].filter(A=>new Date(A.first).getFullYear()===yN).length;
   const love=M.saved.filter(s=>s.added!=null&&s.T&&Math.abs(s.added-s.T.first)<DAY).length;
   const hours=Math.round(M.ms/36e5);
   main(`<section class="view"><div class="wrap">
  ${demoBanner()}
+ ${M.canBoth?`<div class="baserow">${baseSeg('Pelo que ouve','Pelo que curte','Fases')}</div>`:''}
  <div class="dhero"><div>
-  <span class="badge">${fmy(M.t0)} – ${fmy(M.t1)}</span>
+  <span class="badge">${fmy(T0)} – ${fmy(T1)}</span>
   <h1 class="h1">${hasP?`<span data-count="${hours}" data-suf=" horas">${nf(hours)} horas</span> de música`:`<span data-count="${M.saved.length}" data-suf=" músicas">${nf(M.saved.length)} músicas</span> salvas`}</h1>
-  <p class="lead">Em ${dur(span)}, a sua vida coube em ${plural(D.length,'disco','discos')}. A fase mais longa foi ${esc(longest.artist)}, de ${qLab(longest.from)} a ${qLab(longest.to,1)}.</p>
+  <p class="lead">${hasP&&!M.hasFile?`Por enquanto, só o que a conexão guardou: ${plural(D.length,'disco','discos')}, com ${esc(longest.artist)} na frente. A discografia cresce a cada visita e fica completa quando o arquivo chegar.`:`Em ${dur(span)}, a sua vida coube em ${plural(D.length,'disco','discos')}. A fase mais longa foi ${esc(longest.artist)}, de ${qLab(longest.from)} a ${qLab(longest.to,1)}.`}</p>
   <div class="acts"><button class="btn pri" data-act="openNow">Abrir a fase atual</button><button class="btn str" data-act="share">${ic('share','sm')}Compartilhar capa</button></div>
  </div><div class="heroLP">${lpReal(longest)}<span class="hcap">${esc(longest.artist)} · fase ${qLab(longest.from)} – ${qLab(longest.to,1)}</span></div></div>
  <div class="stats${hasP?'':' c3'}" style="margin-top:36px">
@@ -1544,6 +1563,7 @@ VIEWS.discografia=()=>{
  <div class="shelf" id="shelf" role="listbox" aria-label="Fases">${D.map((e,i)=>`<button class="disc" role="option" data-i="${i}" aria-pressed="${i===S.era}" aria-selected="${i===S.era}"><span class="lp">${vinyl(e)}${coverR(e)}</span><span class="cap">${esc(e.artist)}<span class="badge b">Aberto</span></span></button>`).join('')}</div>
  <div class="card phase" id="phase">${phaseHTML()}</div>
 </div></section>`);
+  bindBase();
   const sh=$('#shelf');
   const navUpd=()=>{$('#shL').disabled=sh.scrollLeft<4;$('#shR').disabled=sh.scrollLeft+sh.clientWidth>=sh.scrollWidth-4};
   sh.addEventListener('scroll',navUpd,{passive:true});
@@ -1623,19 +1643,19 @@ async function downloadCover(e,txt,sub,f){
 VIEWS.faixa=()=>{
   const M=S.M,hasP=M.P.length>0,hasS=M.savedMonths.size>0;
   /* sem o arquivo, as poucas semanas guardadas pela conexão viram uma barra só: começa pelas curtidas */
-  if(!S.wmodeUser&&S.wmode==='h'&&hasS&&(!hasP||(!M.P.some(p=>p.plat!=='API')&&M.months.size<3)))S.wmode='s';
+  if(!S.wmodeUser){if(S.base!=='auto'&&M.canBoth)S.wmode=M.src==='P'?'h':'s';else if(S.wmode==='h'&&hasS&&(!hasP||(!M.hasFile&&M.months.size<3)))S.wmode='s'}
   main(`<section class="view"><div class="wrap">
  ${demoBanner()}
  <div class="headrow"><div><h1 class="h2">A faixa da sua vida</h1><p class="lead" id="wlead"></p></div>${seg('wm',[['h','Horas ouvidas'],['s','Músicas salvas']],S.wmode)}</div>
  <div id="wbody"></div>
 </div></section>`);
-  initSegs($('#main'),(n,v)=>{S.wmode=v;S.wmodeUser=true;faixaBody(true)});
+  initSegs($('#main'),(n,v)=>{S.wmode=v;S.wmodeUser=true;if(S.M.canBoth){S.base=v==='h'?'P':'S';ls.set('ecos_base',S.base);S.M.eras=eras(S.M);S.M._d=null;S.era=Math.max(0,discs(S.M).length-1)}faixaBody(true)});
   faixaBody(false);
 };
 function faixaBody(swap){
   const M=S.M,mode=S.wmode,el=$('#wbody');
   $('#wlead').textContent=mode==='h'?'Todo o histórico tocado como uma única música. Cada barra é um mês; a altura é quanto você ouviu.':'Agora cada barra mostra quantas músicas você salvou naquele mês.';
-  if(mode==='h'&&(!M.P.length||(!M.P.some(p=>p.plat!=='API')&&M.months.size<3))){
+  if(mode==='h'&&(!M.P.length||(!M.hasFile&&M.months.size<2&&M.P.length<30))){
     const ap=M.P.filter(p=>p.plat==='API'),ams=ap.reduce((a,p)=>a+p.ms,0);
     el.innerHTML=empty('wave','As horas ouvidas precisam do arquivo do histórico',ap.length?`A conexão só deixa ver as últimas músicas tocadas. Desde ${fd(ap[0].t)}, o Ecos já guardou ${plural(ap.length,'música','músicas')} (${fh(ams)}) e vai juntando a cada visita. A faixa completa aparece quando o arquivo chegar.`:'Com a conta conectada, o Ecos sabe quando você salvou cada música, mas não quando ouviu. Carregue o arquivo do histórico para ver esta tela.','<button class="btn pri" data-go="arquivo">Carregar o histórico</button>'+(M.savedMonths.size?'<button class="btn str" data-act="wS">Ver músicas salvas</button>':''));return}
   if(mode==='s'&&!M.savedMonths.size){el.innerHTML=empty('heart','Ainda sem datas de quando você salvou','O arquivo YourLibrary.json não traz essas datas. Conecte a conta para ver cada curtida no tempo.','<button class="btn pri" data-go="conectar">Conectar a conta</button>');return}
@@ -1928,19 +1948,20 @@ const yrOf=t=>new Date(t).getFullYear();
 const listJoin=a=>a.length>1?a.slice(0,-1).join(', ')+' e '+a[a.length-1]:a[0]||'';
 const xnf=v=>v.toLocaleString('pt-BR',{maximumFractionDigits:1});
 VIEWS.habitos=()=>{
-  const M=S.M,L=likesOf(M),play=M.src==='P'&&M.P.length>=200,like=!play&&L.length>=20;
+  const M=S.M,L=likesOf(M),okP=M.P.length>=(M.hasFile?200:30),okS=L.length>=20;
+  const play=okP&&(M.src==='P'||!okS),like=!play&&okS;
   if(!play&&!like){main(`<section class="view"><div class="wrap">${demoBanner()}<h1 class="h2" style="margin-bottom:24px">Seus hábitos</h1>${empty('cal','Os hábitos aparecem com mais dados','Conecte a conta para ver quando você curte cada música, ou carregue o arquivo do histórico para ver quando você ouve.','<button class="btn pri" data-go="conectar">Conectar a conta</button><button class="btn str" data-go="arquivo">Carregar o histórico</button>')}${factsHTML()}</div></section>`);return}
   if(play)habPlays(M,L);else habLikes(M,L);
-  initTrends();
+  initTrends();bindBase();
 };
 function habPlays(M,L){
   const sum=r=>r.reduce((a,b)=>a+b,0),wd=M.heat.map(sum),wk=wd[0]+wd[6];
   let night=0,morn=0;for(const r of M.heat){for(let i=0;i<5;i++)night+=r[i];for(let i=5;i<12;i++)morn+=r[i]}
-  const span=(M.t1-M.t0)/DAY+1,weeks=Math.max(1,Math.round(span/7));
+  const span=(M.P[M.P.length-1].t-M.P[0].t)/DAY+1,weeks=Math.max(1,Math.round(span/7));
   const mw=Math.max(...wd)||1;const pl=top(M.plat,3),pt=[...M.plat.values()].reduce((a,b)=>a+b,0)||1;
   main(`<section class="view"><div class="wrap">
  ${demoBanner()}
- <h1 class="h2">Seus hábitos</h1><p class="lead" style="margin-top:8px;margin-bottom:24px">Quando e onde a música acontece na sua vida, e como isso mudou com os anos.</p>
+ <div class="headrow"><div><h1 class="h2">Seus hábitos</h1><p class="lead" style="margin-top:8px">Quando e onde a música acontece na sua vida, e como isso mudou com os anos.</p></div>${baseSeg('Quando ouve','Quando curte')}</div>
  <div class="hgrid"><div class="card clockc"><div class="rowb"><h3 class="h4">Relógio de 24 horas</h3><span class="soft" style="font-size:13px">todas as escutas</span></div><div class="clock" id="clock"></div></div>
   <div class="hnum">
    ${statC('De manhã',pct(morn/M.ms),'das 5h às 12h',`data-count="${Math.round(morn/M.ms*100)}" data-suf="%"`)}
@@ -1962,7 +1983,7 @@ function habLikes(M,L){
   const [by,bv]=top(ys,1)[0],mw=Math.max(...W)||1;
   main(`<section class="view"><div class="wrap">
  ${demoBanner()}
- <h1 class="h2">Seus hábitos</h1><p class="lead" style="margin-top:8px;margin-bottom:24px">Por enquanto, contados pelos momentos em que você salvou cada música, ao longo de ${plural(ys.size,'ano','anos')}.</p>
+ <div class="headrow"><div><h1 class="h2">Seus hábitos</h1><p class="lead" style="margin-top:8px">Contados pelos momentos em que você salvou cada música, ao longo de ${plural(ys.size,'ano','anos')}.</p></div>${baseSeg('Quando ouve','Quando curte')}</div>
  <div class="hgrid"><div class="card clockc"><div class="rowb"><h3 class="h4">Relógio das curtidas</h3><span class="soft" style="font-size:13px">${plural(n,'curtida','curtidas')}</span></div><div class="clock" id="clock"></div></div>
   <div class="hnum">
    ${statC('De manhã',pct(morn/n),'curtidas das 5h às 12h',`data-count="${Math.round(morn/n*100)}" data-suf="%"`)}
