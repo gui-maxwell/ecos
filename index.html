@@ -912,7 +912,9 @@ function build(){
   return M;
 }
 function eras(M){
-  const src=M.P.length?M.quarters:M.savedQ,out=[];
+  /* fases saem do histórico do arquivo; sem arquivo, das curtidas (que voltam anos), e só então das poucas músicas guardadas pela conexão */
+  const hasFile=M.P.some(p=>p.plat!=='API');M.src=hasFile||!M.savedQ.size?'P':'S';
+  const src=M.src==='P'?M.quarters:M.savedQ,out=[];
   for(const q of [...src.keys()].sort((a,b)=>a-b)){
     const Q=src.get(q),tot=[...Q.values()].reduce((a,b)=>a+b,0),[a,v]=top(Q,1)[0],L=out[out.length-1];
     if(L&&L.artist===a&&L.to===q-1){L.to=q;L.v+=v;L.tot+=tot}else out.push({artist:a,from:q,to:q,v,tot});
@@ -1029,8 +1031,8 @@ document.addEventListener('error',e=>{const t=e.target;if(t.tagName==='IMG'&&t.p
 /* capa real da fase: a capa da música mais tocada do artista da fase; a arte gerada fica por baixo como reserva */
 function phaseKey(e){
   if(e._ck!==undefined)return e._ck;const M=S.M;let k=null;
-  if(M.P.length){const d=eraData(M,e);let best=0;for(const[kk,c] of d.trk){const T=M.tracks.get(kk);if(T&&T.artist===e.artist&&c>best){best=c;k=kk}}}
-  if(!k){const d=M.P.length?null:eraData(M,e);const s=(d?d.sv:M.saved).find(x=>x.artist===e.artist);k=s?s.k:null}
+  if(M.src==='P'&&M.P.length){const d=eraData(M,e);let best=0;for(const[kk,c] of d.trk){const T=M.tracks.get(kk);if(T&&T.artist===e.artist&&c>best){best=c;k=kk}}}
+  if(!k){const d=M.src==='P'?null:eraData(M,e);const s=(d?d.sv:M.saved).find(x=>x.artist===e.artist);k=s?s.k:null}
   return e._ck=k;
 }
 function coverR(e){
@@ -1491,7 +1493,7 @@ ACTS.impForm=()=>{S.imp={state:'form'};render(true)};
 /* ================= D · discografia ================= */
 const demoBanner=()=>S.demo?`<div class="banner">${ic('spark')}<span>Você está vendo dados de exemplo, com artistas inventados.</span><button class="btn pri sm" data-go="conectar">Carregar meus dados</button></div>`:'';
 VIEWS.discografia=()=>{
-  const M=S.M,D=discs(M),hasP=M.P.length>0;
+  const M=S.M,D=discs(M),hasP=M.src==='P'&&M.P.length>0;
   if(!D.length){main(`<section class="view"><div class="wrap">${demoBanner()}${empty('disc','Ainda sem fases','As fases aparecem quando há histórico de reprodução ou curtidas com data.','<button class="btn pri" data-go="arquivo">Carregar o histórico</button>')}</div></section>`);return}
   const longest=[...D].sort((a,b)=>(b.to-b.from)-(a.to-a.from)||b.v-a.v)[0];
   const span=M.t1-M.t0,yN=new Date(M.t1).getFullYear();
@@ -1506,7 +1508,7 @@ VIEWS.discografia=()=>{
   <p class="lead">Em ${dur(span)}, a sua vida coube em ${plural(D.length,'disco','discos')}. A fase mais longa foi ${esc(longest.artist)}, de ${qLab(longest.from)} a ${qLab(longest.to,1)}.</p>
   <div class="acts"><button class="btn pri" data-act="openNow">Abrir a fase atual</button><button class="btn str" data-act="share">${ic('share','sm')}Compartilhar capa</button></div>
  </div><div class="heroLP">${lpReal(longest)}<span class="hcap">${esc(longest.artist)} · fase ${qLab(longest.from)} – ${qLab(longest.to,1)}</span></div></div>
- <div class="stats" style="margin-top:36px">
+ <div class="stats${hasP?'':' c3'}" style="margin-top:36px">
   ${hasP?statC('Reproduções',nf(M.plays),'desde '+fmy(M.P[0].t),`data-count="${M.plays}"`):''}
   ${hasP?statC('Artistas',nf(M.artists.size),plural(newA,'novo em ','novos em ')+yN,`data-count="${M.artists.size}"`):statC('Artistas',nf(new Set(M.saved.map(s=>s.artist)).size),'nas curtidas')}
   ${statC('Músicas salvas',nf(M.saved.length),love?nf(love)+' amor à 1ª escuta':M.saved.length?'na biblioteca':'carregue a biblioteca',`data-count="${M.saved.length}"`)}
@@ -1535,13 +1537,13 @@ function selectEra(i){
 }
 function phaseHTML(){
   const M=S.M,D=discs(M),e=D[S.era];if(!e)return'';
-  const d=eraData(M,e),n=e.to-e.from+1,hasP=M.P.length>0;
+  const d=eraData(M,e),n=e.to-e.from+1,hasP=M.src==='P'&&M.P.length>0;
   let tr;
   if(hasP)tr=top(d.trk,6).map(([k,c])=>{const T=M.tracks.get(k);return{k,t:T.track,s:T.artist,v:c+'×'}});
   else tr=d.sv.filter(s=>s.artist===e.artist).concat(d.sv.filter(s=>s.artist!==e.artist)).slice(0,6).map(s=>({k:s.k,t:s.track,s:s.artist,v:fd(s.added)}));
   const feat=hasP?top(d.art,5).filter(([a])=>a!==e.artist).slice(0,3).map(([a])=>a):[];
   return `<div class="ph-swap"><span class="lab">Fase aberta</span><h3 class="h2" style="margin:6px 0 12px">${esc(e.artist)}</h3>
-  <div class="chips"><span class="badge">${qLab(e.from)} – ${qLab(e.to,1)}</span><span class="badge">${plural(n,'trimestre','trimestres')}</span><span class="badge o">${pct(e.v/e.tot)} de tudo que tocou</span></div>
+  <div class="chips"><span class="badge">${qLab(e.from)} – ${qLab(e.to,1)}</span><span class="badge">${plural(n,'trimestre','trimestres')}</span><span class="badge o">${pct(e.v/e.tot)} ${hasP?'de tudo que tocou':'das curtidas no período'}</span></div>
   <dl>${feat.length?`<div><dt>Participações especiais</dt><dd>${feat.map(esc).join(', ')}</dd></div>`:''}
   ${d.first?`<div><dt>A faixa que abriu a fase</dt><dd>${esc(d.first.track)}, em ${fd(d.first.t)}</dd></div>`:''}
   ${hasP?`<div><dt>Duração do disco</dt><dd>${fh(d.ms)} de música no período</dd></div>`:''}
@@ -1554,7 +1556,7 @@ document.addEventListener('click',e=>{const li=e.target.closest('#phase .tl li[d
 ACTS.openNow=()=>{const D=discs(S.M);selectEra(D.length-1);$('#shelfhead').scrollIntoView({behavior:RM.matches?'auto':'smooth'})};
 ACTS.eraWave=()=>{const e=discs(S.M)[S.era],a=Math.floor(e.from/4)*12+(e.from%4)*3,b=Math.floor(e.to/4)*12+(e.to%4)*3+2;const mk=S.M.mks.filter(m=>m>=a&&m<=b);if(mk.length){let best=mk[0];for(const m of mk)if((S.M.months.get(m)?.ms||0)>(S.M.months.get(best)?.ms||0))best=m;S.sel=best}go('faixa')};
 ACTS.share=a=>{
-  const e=discs(S.M)[S.era],d=eraData(S.M,e),hasP=S.M.P.length>0;
+  const e=discs(S.M)[S.era],d=eraData(S.M,e),hasP=S.M.src==='P'&&S.M.P.length>0;
   const txt=`Minha fase ${e.artist} · ${qLab(e.from)} – ${qLab(e.to,1)}`;
   const sub=hasP?`${fh(d.ms)} · ${pct(e.v/e.tot)} de tudo que tocou`:`${d.sv.length} músicas salvas`;
   const o=openOv('modal',`<div class="hd"><div><h3 class="h4">Compartilhar capa</h3><p>Uma imagem da fase pronta para stories ou feed.</p></div><button class="x" data-close aria-label="Fechar">${ic('x')}</button></div>
