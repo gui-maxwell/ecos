@@ -622,6 +622,7 @@ body{overflow-x:clip}
 /* Firefox */
 @supports (-moz-appearance:none){*{scrollbar-width:thin;scrollbar-color:var(--sb) transparent}.menu:hover,.drawer .bd:hover{scrollbar-color:var(--sb-h) transparent}}
 .ddpop .menu{position:relative}
+.step.solo{grid-template-columns:1fr}
 
 </style>
 </head>
@@ -673,7 +674,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const LOCAL=/^(127\.0\.0\.1|\[::1\]|localhost)$/.test(location.hostname);
 const HOSTED=location.protocol==='https:'&&!/claude|anthropic/i.test(location.hostname);
 const CAN=LOCAL||HOSTED;
-const DEFAULT_CID='';
+const DEFAULT_CID='8444330afb204825a568bdcf3ddecacb';
 const SITE='https://gui-maxwell.github.io/ecos/';
 const REDIR=CAN?location.origin+location.pathname.replace(/index\.html$/,''):SITE;
 const S={plays:[],saved:[],demo:false,top:null,M:null,era:0,sel:null,day:null,wmode:'h',
@@ -1143,7 +1144,7 @@ VIEWS.conectar=()=>{
   const savedCid=ls.get('ecos_cid')||DEFAULT_CID||'';
   const steps=DEFAULT_CID?'':`
    <div class="step"><span class="n">1</span><div><h4>Crie um app no painel do Spotify</h4><p>Entre em developer.spotify.com/dashboard. Na primeira vez, aceite os termos de desenvolvedor e clique em Create app.</p><div class="act"><a class="btn str sm" href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">Abrir o painel do Spotify ${ic('ext','sm')}</a></div></div></div>
-   <div class="step"><span class="n">2</span><div><h4>Preencha o formulário</h4><p>Use estes valores. Em Redirect URIs, cole o endereço abaixo e clique em Add. Se perguntar quais APIs, marque Web API.</p>
+   <div class="step"><span class="n">2</span><div><h4>Preencha o formulário</h4><p>Use estes valores. Em Redirect URIs, cole o endereço abaixo e clique em Add. Marque a caixa dos termos e salve.</p>
     <dl class="kv"><dt>App name</dt><dd>Ecos</dd><dt>App description</dt><dd>Meu histórico pessoal</dd></dl>
     <div class="fl"><label>Redirect URI</label><div class="affix"><span>${REDIR.startsWith('https')?'https://':'http://'}</span><code>${esc(red)}</code><button type="button" data-copy="${esc(REDIR)}">${ic('copy','sm')}Copiar</button></div><small class="soft">Copie exatamente este endereço, com a barra no final.</small></div></div></div>
    <div class="step"><span class="n">3</span><div><h4>Copie o Client ID</h4><p>Ele aparece na página do app depois de salvar. Não use o Client Secret: o Ecos não precisa dele.</p></div></div>`;
@@ -1152,15 +1153,15 @@ VIEWS.conectar=()=>{
  ${radios('c')}
  ${!CAN?`<div class="alert big" style="margin-bottom:12px">${ic('info')}<span class="grow">Nesta prévia o Spotify não deixa conectar. A conexão funciona no endereço próprio do Ecos, ${esc(SITE.replace('https://',''))}. Aqui dá para usar o arquivo do histórico ou o exemplo.</span><button class="btn str sm" data-go="arquivo">Usar o arquivo</button></div>`:''}
  ${st==='err'?`<div class="alert e" style="margin-bottom:12px">${ic('err')}<span>Não deu para conectar: ${esc(c.msg||'')}. Tente de novo.</span></div>`:''}
- <div class="alert w">${ic('warn')}<span>Quem cria o app no Spotify precisa de Premium. Cada app aceita até 5 contas, e quem só conecta não precisa.</span></div>
+ ${DEFAULT_CID?`<div class="alert w">${ic('warn')}<span>O Ecos está em fase de testes no Spotify e só conecta contas liberadas, até 5. Se a sua não estiver na lista, use o arquivo do histórico.</span></div>`:`<div class="alert w">${ic('warn')}<span>Quem cria o app no Spotify precisa de Premium. Cada app aceita até 5 contas, e quem só conecta não precisa.</span></div>`}
  <div class="card" style="margin-top:16px"><div class="steps">${steps}
-   <div class="step"><span class="n">${DEFAULT_CID?1:4}</span><div><h4>Conecte</h4><p>${DEFAULT_CID?'Clique, autorize na tela do Spotify e volte para cá. Este app aceita até 5 contas: se der erro de usuário não registrado, peça para incluir o seu e-mail.':'Cole o Client ID, clique em conectar e autorize na tela do Spotify. Você volta para cá e as curtidas carregam sozinhas.'}</p>
+   <div class="step${DEFAULT_CID?' solo':''}">${DEFAULT_CID?'':'<span class="n">4</span>'}<div><h4>Conecte</h4><p>${DEFAULT_CID?'Clique, autorize na tela do Spotify e volte para cá. As curtidas, o top e os gêneros carregam sozinhos.':'Cole o Client ID, clique em conectar e autorize na tela do Spotify. Você volta para cá e as curtidas carregam sozinhas.'}</p>
     ${DEFAULT_CID?'':`<div class="fl"><label for="cid">Client ID</label><div class="field" id="cidf">${ic('user','sm')}<input id="cid" autocomplete="off" spellcheck="false" placeholder="Cole o Client ID aqui" value="${esc(savedCid)}" maxlength="64"></div><small class="soft" id="cidm">São 32 letras e números.</small></div>`}
     <div class="act"><button class="btn pri" id="connect">Conectar ao Spotify ${ic('arr','sm')}</button></div></div></div>
  </div></div>
  <div style="margin-top:32px;max-width:760px"><h3 class="h4" style="margin-bottom:6px">Problemas comuns</h3>
   <details class="faq"><summary>INVALID_CLIENT: Invalid redirect URI ${ic('chd')}</summary><div class="bd">O endereço cadastrado no app do Spotify precisa ser idêntico ao do Ecos, com https e a barra no final: ${esc(REDIR)}</div></details>
-  <details class="faq"><summary>Usuário não registrado ${ic('chd')}</summary><div class="bd">No painel do Spotify, abra o app, vá em User Management e adicione o seu nome e o e-mail da sua conta Spotify.</div></details>
+  <details class="faq"><summary>Usuário não registrado ${ic('chd')}</summary><div class="bd">${DEFAULT_CID?'Peça para quem administra o Ecos incluir o nome e o e-mail da sua conta Spotify na lista do app. Enquanto isso, dá para usar o arquivo do histórico.':'No painel do Spotify, abra o app, vá em User Management e adicione o seu nome e o e-mail da sua conta Spotify.'}</div></details>
   <details class="faq"><summary>Erro 403 ao conectar ${ic('chd')}</summary><div class="bd">A sua conta precisa estar na lista do app. Se não estiver, use o arquivo do histórico.</div></details>
  </div>
 </div></section>`);
