@@ -688,7 +688,17 @@ body{overflow-x:clip}
 .baserow{display:flex;justify-content:flex-end;margin-bottom:20px}
 .base{display:flex;align-items:center;gap:10px;flex:none}
 .base .lab{white-space:nowrap}
-@media (max-width:760px){.baserow{justify-content:stretch;margin-bottom:16px}.base{width:100%;flex-direction:column;align-items:stretch;gap:8px}.base .seg{display:flex;width:100%}.base .seg button{flex:1}.headrow .base{width:100%}}
+@media (max-width:760px){.headrow>.seg,.headrow>.base{align-self:flex-start;width:auto}}
+/* troca ouvidas/curtidas: fade curto, sem repetir entradas */
+html.vt-swap::view-transition-old(root),html.vt-swap::view-transition-new(root){animation-duration:.2s;animation-timing-function:ease}
+.hmeta{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.base .seg button,.seg[data-seg=wm] button{height:28px;padding:0 14px;font-size:13px}
+.hmeta .base{flex:none}
+@media (max-width:760px){.hmeta{gap:10px}.hmeta .base{width:auto}.hmeta .seg{display:inline-flex;width:auto}.hmeta .seg button{flex:none;padding:0 12px}}
+html{overflow-x:clip}
+
+@media (max-width:760px){.base .seg button,.seg[data-seg=wm] button{flex:none;padding:0 12px}}
+.base,.seg[data-seg=wm]{view-transition-name:basesel}
 
 </style>
 </head>
@@ -1274,9 +1284,31 @@ function setBase(v){
   M.eras=eras(M);M._d=null;S.era=Math.max(0,discs(M).length-1);
   S.wmode=M.src==='P'?'h':'s';S.wmodeUser=true;
 }
-function baseSeg(a,b,label){const M=S.M;if(!M||!M.canBoth)return'';
+function baseSeg(a='Ouvidas',b='Curtidas',label){const M=S.M;if(!M||!M.canBoth)return'';
   return `<div class="base">${label?`<span class="lab">${esc(label)}</span>`:''}${seg('base',[['P',a],['S',b]],M.src)}</div>`}
-function bindBase(after){initSegs($('#main'),(n,v)=>{if(n!=='base')return;setBase(v);const y=scrollY;VIEWS[route]();shell();stagger();countUps($('#main'));scrollTo(0,y);after&&after()})}
+function bindBase(){initSegs($('#main'),(n,v)=>{if(n==='base')swapView(()=>setBase(v))})}
+/* troca o conteúdo da tela sem repetir as animações de entrada: o seletor desliza, depois um fade curto,
+   números contam do valor antigo para o novo e a rolagem fica onde estava */
+const statKey=el=>{const c=el.closest('.stat,.trend,.dhero');const l=c&&c.querySelector('.l,.lab');return (l?l.textContent:'')+'|'+(el.dataset.suf||'')};
+function swapView(mut){
+  const prev=new Map();for(const el of $$('#main [data-count]'))prev.set(statKey(el),+el.dataset.count);
+  const y=scrollY;
+  const doit=()=>{mut();VIEWS[route]();shell();stagger();freezeEntrances($('#main'));countFrom($('#main'),prev);scrollTo(0,y)};
+  setTimeout(()=>{
+    if(document.startViewTransition&&!RM.matches){const r=document.documentElement;r.classList.add('vt-swap');const t=document.startViewTransition(doit);t.finished.finally(()=>r.classList.remove('vt-swap'))}
+    else doit();
+  },RM.matches?0:200);
+}
+/* desliga só as animações de entrada (as que rodam uma vez) do que acabou de ser desenhado; as infinitas e as que vierem depois continuam */
+function freezeEntrances(root){if(!root)return;for(const el of [root,...root.querySelectorAll('*')]){const cs=getComputedStyle(el);if(cs.animationName!=='none'&&!cs.animationIterationCount.includes('infinite'))el.style.animation='none'}}
+function countFrom(root,prev){
+  for(const el of $$('[data-count]',root)){const to=+el.dataset.count,suf=el.dataset.suf||'',d1=el.dataset.fmt==='d1',from=prev.get(statKey(el));
+    const fmt=v=>(d1?(Math.round(v*10)/10).toLocaleString('pt-BR'):nf(v))+suf;
+    if(RM.matches||from==null||from===to){el.textContent=fmt(to);continue}
+    const t0=performance.now(),D=700;
+    const f=now=>{const k=Math.min(1,(now-t0)/D),e=1-Math.pow(1-k,3);el.textContent=fmt(from+(to-from)*e);if(k<1)requestAnimationFrame(f)};
+    el.textContent=fmt(from);requestAnimationFrame(f)}
+}
 
 /* ================= A · entrada ================= */
 const HERO_E={artist:'Os Cometas',from:2017*4+2,to:2018*4+2,pal:2,st:2};
@@ -1545,9 +1577,8 @@ VIEWS.discografia=()=>{
   const hours=Math.round(M.ms/36e5);
   main(`<section class="view"><div class="wrap">
  ${demoBanner()}
- ${M.canBoth?`<div class="baserow">${baseSeg('Pelo que ouve','Pelo que curte','Fases')}</div>`:''}
  <div class="dhero"><div>
-  <span class="badge">${fmy(T0)} – ${fmy(T1)}</span>
+  <div class="hmeta"><span class="badge">${fmy(T0)} – ${fmy(T1)}</span>${baseSeg()}</div>
   <h1 class="h1">${hasP?`<span data-count="${hours}" data-suf=" horas">${nf(hours)} horas</span> de música`:`<span data-count="${M.saved.length}" data-suf=" músicas">${nf(M.saved.length)} músicas</span> salvas`}</h1>
   <p class="lead">${hasP&&!M.hasFile?`Por enquanto, só o que a conexão guardou: ${plural(D.length,'disco','discos')}, com ${esc(longest.artist)} na frente. A discografia cresce a cada visita e fica completa quando o arquivo chegar.`:`Em ${dur(span)}, a sua vida coube em ${plural(D.length,'disco','discos')}. A fase mais longa foi ${esc(longest.artist)}, de ${qLab(longest.from)} a ${qLab(longest.to,1)}.`}</p>
   <div class="acts"><button class="btn pri" data-act="openNow">Abrir a fase atual</button><button class="btn str" data-act="share">${ic('share','sm')}Compartilhar capa</button></div>
@@ -1646,15 +1677,15 @@ VIEWS.faixa=()=>{
   if(!S.wmodeUser){if(S.base!=='auto'&&M.canBoth)S.wmode=M.src==='P'?'h':'s';else if(S.wmode==='h'&&hasS&&(!hasP||(!M.hasFile&&M.months.size<3)))S.wmode='s'}
   main(`<section class="view"><div class="wrap">
  ${demoBanner()}
- <div class="headrow"><div><h1 class="h2">A faixa da sua vida</h1><p class="lead" id="wlead"></p></div>${seg('wm',[['h','Horas ouvidas'],['s','Músicas salvas']],S.wmode)}</div>
+ <div class="headrow"><div><h1 class="h2">A faixa da sua vida</h1><p class="lead" id="wlead"></p></div>${seg('wm',[['h','Ouvidas'],['s','Curtidas']],S.wmode)}</div>
  <div id="wbody"></div>
 </div></section>`);
-  initSegs($('#main'),(n,v)=>{S.wmode=v;S.wmodeUser=true;if(S.M.canBoth){S.base=v==='h'?'P':'S';ls.set('ecos_base',S.base);S.M.eras=eras(S.M);S.M._d=null;S.era=Math.max(0,discs(S.M).length-1)}faixaBody(true)});
+  initSegs($('#main'),(n,v)=>{if(n!=='wm')return;swapView(()=>{S.wmode=v;S.wmodeUser=true;if(S.M.canBoth)setBase(v==='h'?'P':'S')})});
   faixaBody(false);
 };
 function faixaBody(swap){
   const M=S.M,mode=S.wmode,el=$('#wbody');
-  $('#wlead').textContent=mode==='h'?'Todo o histórico tocado como uma única música. Cada barra é um mês; a altura é quanto você ouviu.':'Agora cada barra mostra quantas músicas você salvou naquele mês.';
+  $('#wlead').textContent='Toda a sua história como uma única música. Cada barra é um mês, e a altura é quanto você ouviu ou quantas músicas salvou.';
   if(mode==='h'&&(!M.P.length||(!M.hasFile&&M.months.size<2&&M.P.length<30))){
     const ap=M.P.filter(p=>p.plat==='API'),ams=ap.reduce((a,p)=>a+p.ms,0);
     el.innerHTML=empty('wave','As horas ouvidas precisam do arquivo do histórico',ap.length?`A conexão só deixa ver as últimas músicas tocadas. Desde ${fd(ap[0].t)}, o Ecos já guardou ${plural(ap.length,'música','músicas')} (${fh(ams)}) e vai juntando a cada visita. A faixa completa aparece quando o arquivo chegar.`:'Com a conta conectada, o Ecos sabe quando você salvou cada música, mas não quando ouviu. Carregue o arquivo do histórico para ver esta tela.','<button class="btn pri" data-go="arquivo">Carregar o histórico</button>'+(M.savedMonths.size?'<button class="btn str" data-act="wS">Ver músicas salvas</button>':''));return}
@@ -1961,7 +1992,7 @@ function habPlays(M,L){
   const mw=Math.max(...wd)||1;const pl=top(M.plat,3),pt=[...M.plat.values()].reduce((a,b)=>a+b,0)||1;
   main(`<section class="view"><div class="wrap">
  ${demoBanner()}
- <div class="headrow"><div><h1 class="h2">Seus hábitos</h1><p class="lead" style="margin-top:8px">Quando e onde a música acontece na sua vida, e como isso mudou com os anos.</p></div>${baseSeg('Quando ouve','Quando curte')}</div>
+ <div class="headrow"><div><h1 class="h2">Seus hábitos</h1><p class="lead" style="margin-top:8px">Quando e onde a música acontece na sua vida, e como isso mudou com os anos.</p></div>${baseSeg()}</div>
  <div class="hgrid"><div class="card clockc"><div class="rowb"><h3 class="h4">Relógio de 24 horas</h3><span class="soft" style="font-size:13px">todas as escutas</span></div><div class="clock" id="clock"></div></div>
   <div class="hnum">
    ${statC('De manhã',pct(morn/M.ms),'das 5h às 12h',`data-count="${Math.round(morn/M.ms*100)}" data-suf="%"`)}
@@ -1983,7 +2014,7 @@ function habLikes(M,L){
   const [by,bv]=top(ys,1)[0],mw=Math.max(...W)||1;
   main(`<section class="view"><div class="wrap">
  ${demoBanner()}
- <div class="headrow"><div><h1 class="h2">Seus hábitos</h1><p class="lead" style="margin-top:8px">Contados pelos momentos em que você salvou cada música, ao longo de ${plural(ys.size,'ano','anos')}.</p></div>${baseSeg('Quando ouve','Quando curte')}</div>
+ <div class="headrow"><div><h1 class="h2">Seus hábitos</h1><p class="lead" style="margin-top:8px">Quando e onde a música acontece na sua vida, e como isso mudou com os anos.</p></div>${baseSeg()}</div>
  <div class="hgrid"><div class="card clockc"><div class="rowb"><h3 class="h4">Relógio das curtidas</h3><span class="soft" style="font-size:13px">${plural(n,'curtida','curtidas')}</span></div><div class="clock" id="clock"></div></div>
   <div class="hnum">
    ${statC('De manhã',pct(morn/n),'curtidas das 5h às 12h',`data-count="${Math.round(morn/n*100)}" data-suf="%"`)}
