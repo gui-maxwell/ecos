@@ -802,7 +802,7 @@ async function callback(prog){
     if(!j.access_token){const m=(j.error_description||j.error||'');return{state:/redirect/i.test(m)?'redirect':'err',msg:m||'não recebi o acesso'}}
     const tok=j.access_token;tokSet(j);CV.stop=false;
     const bk={plays:S.plays,saved:S.saved,top:S.top,demo:S.demo};
-    if(S.demo){S.plays=[];S.saved=[]}else{S.plays=S.plays.filter(p=>p.plat!=='API');S.saved=S.saved.filter(s=>s.added==null)}
+    if(S.demo){S.plays=[];S.saved=[]}else{S.saved=S.saved.filter(s=>s.added==null)}
     S.demo=false;
     let url='/me/tracks?limit=50&offset=0',got=0,total=0;
     prog({step:'saved',got,total});
@@ -816,7 +816,7 @@ async function callback(prog){
       }
       prog({step:'recent'});
       const rec=await api(tok,'/me/player/recently-played?limit=50');
-      for(const it of rec.items||[]){const t=it.track;const im=imgOf(t.album?.images);S.plays.push({t:Date.parse(it.played_at)+(t.duration_ms||0),ms:t.duration_ms||0,track:t.name,artist:t.artists?.[0]?.name||'Desconhecido',album:t.album?.name||'',skip:false,shuf:false,plat:'API',id:t.id,...(im?{img:im.m,imgS:im.s}:{})})}
+      mergeApiPlays(rec.items||[]);ls.set('ecos_sync',String(Date.now()));
       prog({step:'top'});
       const [st,sa,la]=await Promise.all([api(tok,'/me/top/tracks?time_range=short_term&limit=10'),api(tok,'/me/top/artists?time_range=short_term&limit=20'),api(tok,'/me/top/artists?time_range=long_term&limit=10')]);
       S.top={tracks:(st.items||[]).map(t=>[t.name,t.artists?.[0]?.name||'']),artists:(sa.items||[]).map(a=>a.name),genres:top((sa.items||[]).flatMap(a=>a.genres||[]).reduce((m,g)=>m.set(g,(m.get(g)||0)+1),new Map()),5).map(x=>x[0]),ever:(la.items||[]).map(a=>a.name),at:Date.now()};
@@ -1033,6 +1033,34 @@ function coverR(e){
   return `<span class="cov art xl${v?' on':''}" data-ck="${esc(k)}">${cover(e).replace('class="cov"','class="gen"')}${v?`<img src="${esc(v.l||v.m)}" alt="" decoding="async">`:''}</span>`;
 }
 const lpReal=(e,cls='')=>`<span class="lp ${cls}">${vinyl(e)}${coverR(e)}</span>`;
+
+/* ================= guarda o que você ouve (últimas 50 do Spotify, a cada visita) ================= */
+const apiPlay=it=>{const t=it.track||{},im=imgOf(t.album?.images),pa=Date.parse(it.played_at);return{t:pa+(t.duration_ms||0),pa,ms:t.duration_ms||0,track:t.name,artist:t.artists?.[0]?.name||'Desconhecido',album:t.album?.name||'',skip:false,shuf:false,plat:'API',id:t.id,...(im?{img:im.m,imgS:im.s}:{})}};
+function fileEnd(){let m=-Infinity;for(const p of S.plays)if(p.plat!=='API'&&p.t>m)m=p.t;return m}
+/* quando o arquivo chega, ele vale mais: o que a conexão guardou até o fim do arquivo sai */
+function trimApiPlays(){const m=fileEnd();if(m>-Infinity)S.plays=S.plays.filter(p=>p.plat!=='API'||p.t>m+60000)}
+function mergeApiPlays(items){
+  const fe=fileEnd(),have=new Set();
+  for(const p of S.plays)if(p.plat==='API'){if(p.pa)have.add('a'+p.pa);have.add(p.t+'|'+p.track+'|'+p.artist)}
+  let n=0;
+  for(const it of items){if(!it||!it.track)continue;const p=apiPlay(it);
+    if(!Number.isFinite(p.pa)||have.has('a'+p.pa)||have.has(p.t+'|'+p.track+'|'+p.artist)||p.t<=fe)continue;
+    have.add('a'+p.pa);S.plays.push(p);n++}
+  return n;
+}
+let syncing=false;
+async function syncRecent(force){
+  if(syncing||!CAN||S.demo||!hasLink())return 0;
+  if(!force&&Date.now()-(+ls.get('ecos_sync')||0)<10*60e3)return 0;
+  syncing=true;
+  try{const tok=await getTok();if(!tok)return 0;
+    let after=0;for(const p of S.plays)if(p.plat==='API'&&p.pa>after)after=p.pa;
+    const r=await api(tok,'/me/player/recently-played?limit=50'+(after?'&after='+after:''));
+    ls.set('ecos_sync',String(Date.now()));
+    return mergeApiPlays(r.items||[]);
+  }catch(e){return 0}finally{syncing=false}
+}
+const fdt=t=>fd(t)+' às '+hm(t);
 
 /* ================= shell, rotas e tema ================= */
 const ROUTES=['inicio','esperando','conectar','arquivo','discografia','faixa','tempo','biblioteca','habitos','dados'];
@@ -1300,7 +1328,7 @@ function viewConnected(){
   const tops=S.top&&S.top.artists[0];
   main(`<section class="view"><div class="wrap">
  <span class="ok-ic">${ic('check')}</span>
- <h1 class="h2" style="margin-top:16px">Conectado! ${plural(sv.length,'curtida carregada','curtidas carregadas')}</h1><p class="lead" style="margin-top:8px">Agora você vê quando salvou cada música, o seu top do mês e os gêneros do momento.</p>
+ <h1 class="h2" style="margin-top:16px">Conectado! ${plural(sv.length,'curtida carregada','curtidas carregadas')}</h1><p class="lead" style="margin-top:8px">Agora você vê quando salvou cada música, o seu top do mês e os gêneros do momento. E daqui para frente, toda vez que você abrir o Ecos, ele guarda as músicas que você ouviu desde a última visita.</p>
  <div class="stats" style="grid-template-columns:repeat(3,1fr);max-width:760px;margin-top:28px">
   ${statC('Curtidas',nf(sv.length),sv.length?'desde '+fmy(t0):'',`data-count="${sv.length}"`)}
   ${statC('Artistas nas curtidas',nf(arts.size),'na sua biblioteca',`data-count="${arts.size}"`)}
@@ -1420,7 +1448,7 @@ async function runImport(files){
   if(!RM.matches){const left=900-(performance.now()-t0);if(left>0)await sleep(left)}
   if(I.cancel){Object.assign(S,bk);S.imp={state:'form'};if(route==='arquivo')render();toast({type:'info',title:'Importação cancelada',desc:'Nada foi alterado.'});return}
   if(!I.plays&&!I.lib){Object.assign(S,bk);I.state='empty';if(route==='arquivo')render();return}
-  refresh();await save();
+  trimApiPlays();refresh();await save();
   I.state=!I.ext&&I.basic?'basic':'done';
   if(route==='arquivo')render();
 }
@@ -1923,7 +1951,7 @@ function factsHTML(){
 
 /* ================= I · seus dados ================= */
 VIEWS.dados=()=>{
-  const M=S.M,hist=S.plays.filter(p=>p.plat!=='API'),fileLib=S.saved.filter(s=>!s.api),apiLib=S.saved.filter(s=>s.api),conn=apiLib.length>0||!!S.top;
+  const M=S.M,apiP=S.plays.filter(p=>p.plat==='API'),hist=S.plays.filter(p=>p.plat!=='API'),fileLib=S.saved.filter(s=>!s.api),apiLib=S.saved.filter(s=>s.api),conn=apiLib.length>0||!!S.top;
   main(`<section class="view"><div class="wrap">
  <h1 class="h2">Seus dados</h1><p class="lead" style="margin-top:8px;margin-bottom:28px">${S.demo?'Você está no modo exemplo. Nada do exemplo fica salvo.':'O que o Ecos guardou neste navegador. Nada disso sai do seu aparelho.'}</p>
  <div class="dlist">
@@ -1933,6 +1961,7 @@ VIEWS.dados=()=>{
   ${fileLib.length?`<div class="src"><span class="fi" style="width:32px;height:36px;border-radius:6px;border:1.5px solid var(--line2);display:flex;align-items:flex-end;justify-content:center;padding-bottom:4px"><i style="font-style:normal;font-size:8px;font-weight:700;color:#fff;background:var(--pri);border-radius:3px;padding:1px 3px">JSON</i></span><div><b style="font-weight:500">YourLibrary.json</b><div class="muted" style="font-size:12px">${plural(fileLib.length,'música','músicas')} da biblioteca</div></div><button class="x" data-act="rmLib" aria-label="Remover biblioteca">${ic('trash','sm')}</button></div>`:''}
  </div>
  <div class="card"><div class="rowb"><div><h3 class="h4">Conta Spotify</h3><p class="muted" style="margin-top:4px">${conn?plural(apiLib.length,'curtida com data','curtidas com data')+(S.top?.at?', atualizadas em '+fd(S.top.at):''):'Não conectada. Conecte para ver quando salvou cada música.'}</p></div>${conn?'<span class="badge g dot">Conectada</span>':''}</div>
+  ${apiP.length?`<p class="muted" style="margin-top:8px;font-size:13px">Guardadas pela conexão: ${plural(apiP.length,'música','músicas')} desde ${fd(Math.min(...apiP.map(p=>p.t)))}${ls.get('ecos_sync')?', última busca '+fdt(+ls.get('ecos_sync')):''}.${hasLink()?' O Ecos busca as novas sempre que você abre.':' Conecte de novo para continuar guardando.'}</p>`:''}
   ${conn?`<p class="muted" style="margin-top:8px;font-size:13px">${hasLink()?'Capas: '+plural([...CV.m.values()].filter(Boolean).length,'guardada','guardadas')+' neste aparelho.':'Conecte de novo para o Ecos buscar as capas dos álbuns.'}${CV.err?' Última falha ao buscar capas: '+esc(CV.err)+'.':''}</p>`:''}
   <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">${conn?'<button class="btn str sm" data-go="conectar">'+ic('refresh','sm')+'Atualizar curtidas</button><button class="btn ghost sm" data-act="disc">Desconectar</button>':'<button class="btn pri sm" data-go="conectar">Conectar a conta</button>'}</div></div>
  <div class="card"><h3 class="h4">Neste aparelho</h3><p class="muted" style="margin-top:4px" id="stor">Calculando o espaço usado…</p></div>
@@ -1952,7 +1981,7 @@ ACTS.wipe=a=>confirmM('Apagar seus dados?','Isso remove o histórico, as curtida
 ACTS.exitDemo=()=>{S.plays=[];S.saved=[];S.top=null;S.demo=false;refresh();go('inicio')};
 ACTS.rmHist=a=>confirmM('Remover o histórico?','As fases, a faixa da vida, a máquina do tempo e os hábitos dependem dele.','Remover',async()=>{S.plays=S.plays.filter(p=>p.plat==='API');refresh();await save();if(!hasData()){go('inicio')}else VIEWS.dados();toast({title:'Histórico removido'})},a);
 ACTS.rmLib=a=>confirmM('Remover a biblioteca do arquivo?','As curtidas da conta conectada continuam.','Remover',async()=>{S.saved=S.saved.filter(s=>s.api);refresh();await save();if(!hasData())go('inicio');else VIEWS.dados();toast({title:'Biblioteca removida'})},a);
-ACTS.disc=a=>confirmM('Desconectar a conta?','As curtidas com data, o top e as capas saem do Ecos. O arquivo do histórico continua.','Desconectar',async()=>{tokClear();covReset();S.saved=S.saved.filter(s=>!s.api);S.plays=S.plays.filter(p=>p.plat!=='API');S.top=null;refresh();await save();if(!hasData())go('inicio');else VIEWS.dados();toast({title:'Conta desconectada'})},a);
+ACTS.disc=a=>confirmM('Desconectar a conta?','As curtidas com data, o top e as capas saem do Ecos. O histórico continua, inclusive as músicas que a conexão guardou.','Desconectar',async()=>{tokClear();covReset();lsDel('ecos_sync');S.saved=S.saved.filter(s=>!s.api);S.top=null;refresh();await save();if(!hasData())go('inicio');else VIEWS.dados();toast({title:'Conta desconectada'})},a);
 
 /* ================= início ================= */
 $('.theme').addEventListener('click',e=>{const b=e.target.closest('button[data-t]');setTheme(b?b.dataset.t:S.theme==='dark'?'light':'dark',b)});
@@ -1968,6 +1997,7 @@ $('.logo').addEventListener('click',e=>{e.preventDefault();go(mode()==='real'?'d
   if(isCb){S.conn={state:'connecting'};history.replaceState(null,'',location.pathname+location.search+'#/conectar')}
   render(false);
   if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{moveInd();for(const s of $$('.seg'))segSync(s,true)});
+  if(!isCb)syncRecent().then(n=>n&&onSynced(n));
   if(back&&!isCb&&APP.includes(route))setTimeout(()=>toast({title:'Bem-vindo de volta',desc:'Abrimos a história que ficou salva neste navegador, atualizada em '+fd(back)+'.'}),600);
   if(isCb){
     const res=await callback(p=>connProg(p))||{state:'form'};
@@ -1976,6 +2006,17 @@ $('.logo').addEventListener('click',e=>{e.preventDefault();go(mode()==='real'?'d
     if(route==='conectar')render();else go('conectar');
   }
 })();
+
+function onSynced(n){
+  const sel=S.sel,day=S.day,wasLast=S.era>=discs(S.M).length-1,era=S.era;
+  refresh();if(!wasLast&&era<discs(S.M).length)S.era=era;if(sel!=null)S.sel=sel;if(day!=null)S.day=day;
+  save();
+  const typing=document.activeElement&&/INPUT|TEXTAREA/.test(document.activeElement.tagName);
+  if(!stack.length&&!typing&&(APP.includes(route)||route==='dados'))render(false);
+  toast({type:'info',title:plural(n,'música nova entrou','músicas novas entraram')+' na sua história',desc:'O Ecos guarda o que você ouviu desde a última visita.'});
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')syncRecent().then(n=>n&&onSynced(n))});
+setInterval(()=>{if(document.visibilityState==='visible')syncRecent().then(n=>n&&onSynced(n))},15*60e3);
 
 
 }
