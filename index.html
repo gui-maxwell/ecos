@@ -1340,7 +1340,7 @@ function viewConnected(){
   ${tops?statC('Top do mês',tops,S.top.genres.length?'gêneros: '+S.top.genres.slice(0,3).join(', '):'').replace('class="stat"','class="stat txt"'):''}
  </div>
  ${S.M.P.filter(p=>p.plat!=='API').length?'':`<div class="alert big" style="margin-top:16px;max-width:760px">${ic('info')}<span class="grow">Para ver quando você ouviu cada música, as fases e os hábitos, carregue também o arquivo do histórico.</span></div>`}
- <div style="display:flex;gap:8px;margin-top:24px;flex-wrap:wrap"><button class="btn pri" data-go="biblioteca">Ver minhas curtidas</button><button class="btn str" data-go="arquivo">Carregar o histórico</button></div>
+ <div style="display:flex;gap:8px;margin-top:24px;flex-wrap:wrap"><button class="btn pri" data-go="discografia">Ver minha discografia ${ic('arr','sm')}</button><button class="btn str" data-go="biblioteca">Ver minhas curtidas</button><button class="btn ghost" data-go="arquivo">Carregar o histórico</button></div>
 </div></section>`);
 }
 function viewConnErr(st){
