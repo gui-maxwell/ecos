@@ -654,6 +654,11 @@ body{overflow-x:clip}
 .art.xl.ld img{transform:none}
 .heroLP .hcap{display:block;margin-top:14px;font-size:13px;color:var(--tx2);opacity:0;transform:translateY(-4px);transition:opacity .4s var(--ease),transform .4s var(--ease)}
 .heroLP:has(.art.ld) .hcap{opacity:1;transform:none}
+/* números e nomes longos nos cards não vazam */
+.stats>*{min-width:0}
+.stat.txt b{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.15;font-size:26px}
+.stat small{display:block;overflow-wrap:anywhere}
+@media (max-width:760px){.stats.c3>:last-child{grid-column:1/-1}.stat.txt b{font-size:22px}}
 
 </style>
 </head>
@@ -1329,10 +1334,10 @@ function viewConnected(){
   main(`<section class="view"><div class="wrap">
  <span class="ok-ic">${ic('check')}</span>
  <h1 class="h2" style="margin-top:16px">Conectado! ${plural(sv.length,'curtida carregada','curtidas carregadas')}</h1><p class="lead" style="margin-top:8px">Agora você vê quando salvou cada música, o seu top do mês e os gêneros do momento. E daqui para frente, toda vez que você abrir o Ecos, ele guarda as músicas que você ouviu desde a última visita.</p>
- <div class="stats" style="grid-template-columns:repeat(3,1fr);max-width:760px;margin-top:28px">
+ <div class="stats imp c3" style="grid-template-columns:repeat(3,1fr);max-width:760px;margin-top:28px">
   ${statC('Curtidas',nf(sv.length),sv.length?'desde '+fmy(t0):'',`data-count="${sv.length}"`)}
   ${statC('Artistas nas curtidas',nf(arts.size),'na sua biblioteca',`data-count="${arts.size}"`)}
-  ${tops?statC('Top do mês',tops,S.top.genres.length?'gêneros: '+S.top.genres.slice(0,3).join(', '):''):''}
+  ${tops?statC('Top do mês',tops,S.top.genres.length?'gêneros: '+S.top.genres.slice(0,3).join(', '):'').replace('class="stat"','class="stat txt"'):''}
  </div>
  ${S.M.P.filter(p=>p.plat!=='API').length?'':`<div class="alert big" style="margin-top:16px;max-width:760px">${ic('info')}<span class="grow">Para ver quando você ouviu cada música, as fases e os hábitos, carregue também o arquivo do histórico.</span></div>`}
  <div style="display:flex;gap:8px;margin-top:24px;flex-wrap:wrap"><button class="btn pri" data-go="biblioteca">Ver minhas curtidas</button><button class="btn str" data-go="arquivo">Carregar o histórico</button></div>
@@ -1728,8 +1733,8 @@ function renderDay(swap){
   }else{
     html+=`<div class="dgrid${cls}"><div><div class="lado"><h3 class="h4">Tracklist do dia</h3><span>${plural(ps.length,'música','músicas')}</span></div><ol class="trk" id="trk">${trkItems(ps,0,8)}</ol>${ps.length>8?`<button class="btn ghost sm" style="margin-top:8px" id="more">Ver as ${nf(ps.length)} músicas ${ic('chd','sm')}</button>`:''}</div>
      <div class="side">${statC('Da primeira à última música',hm(Math.max(ps[0].t-ps[0].ms,t))+' – '+hm(ps[ps.length-1].t),plural(sessions(ps),'sessão','sessões'))}
-     ${T?statC('A mais tocada do dia',T.track,tt[1]+(tt[1]===1?' vez':' vezes')+', de '+T.artist):''}
-     ${statC('Artista do dia',ranked[0],fh(art.get(ranked[0])))}
+     ${T?statC('A mais tocada do dia',T.track,tt[1]+(tt[1]===1?' vez':' vezes')+', de '+T.artist).replace('class="stat"','class="stat txt"'):''}
+     ${statC('Artista do dia',ranked[0],fh(art.get(ranked[0]))).replace('class="stat"','class="stat txt"')}
      ${firstEver.length?statC('Primeira vez na vida',plural(firstEver.length,'música','músicas'),'como '+firstEver[0].track+', de '+firstEver[0].artist):''}</div></div>`;
   }
   $('#dayw').innerHTML=html;
