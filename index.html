@@ -690,7 +690,6 @@ body{overflow-x:clip}
 .base .lab{white-space:nowrap}
 @media (max-width:760px){.headrow>.seg,.headrow>.base{align-self:flex-start;width:auto}}
 /* troca ouvidas/curtidas: fade curto, sem repetir entradas */
-html.vt-swap::view-transition-old(root),html.vt-swap::view-transition-new(root){animation-duration:.2s;animation-timing-function:ease}
 .hmeta{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .base .seg button,.seg[data-seg=wm] button{height:28px;padding:0 14px;font-size:13px}
 .hmeta .base{flex:none}
@@ -698,7 +697,6 @@ html.vt-swap::view-transition-old(root),html.vt-swap::view-transition-new(root){
 html{overflow-x:clip}
 
 @media (max-width:760px){.base .seg button,.seg[data-seg=wm] button{flex:none;padding:0 12px}}
-.base,.seg[data-seg=wm]{view-transition-name:basesel}
 
 </style>
 </head>
@@ -1287,27 +1285,11 @@ function setBase(v){
 function baseSeg(a='Ouvidas',b='Curtidas',label){const M=S.M;if(!M||!M.canBoth)return'';
   return `<div class="base">${label?`<span class="lab">${esc(label)}</span>`:''}${seg('base',[['P',a],['S',b]],M.src)}</div>`}
 function bindBase(){initSegs($('#main'),(n,v)=>{if(n==='base')swapView(()=>setBase(v))})}
-/* troca o conteúdo da tela sem repetir as animações de entrada: o seletor desliza, depois um fade curto,
-   números contam do valor antigo para o novo e a rolagem fica onde estava */
-const statKey=el=>{const c=el.closest('.stat,.trend,.dhero');const l=c&&c.querySelector('.l,.lab');return (l?l.textContent:'')+'|'+(el.dataset.suf||'')};
-function swapView(mut){
-  const prev=new Map();for(const el of $$('#main [data-count]'))prev.set(statKey(el),+el.dataset.count);
-  const y=scrollY;
-  const doit=()=>{mut();VIEWS[route]();shell();stagger();freezeEntrances($('#main'));countFrom($('#main'),prev);scrollTo(0,y)};
-  setTimeout(()=>{
-    if(document.startViewTransition&&!RM.matches){const r=document.documentElement;r.classList.add('vt-swap');const t=document.startViewTransition(doit);t.finished.finally(()=>r.classList.remove('vt-swap'))}
-    else doit();
-  },RM.matches?0:200);
-}
-/* desliga só as animações de entrada (as que rodam uma vez) do que acabou de ser desenhado; as infinitas e as que vierem depois continuam */
-function freezeEntrances(root){if(!root)return;for(const el of [root,...root.querySelectorAll('*')]){const cs=getComputedStyle(el);if(cs.animationName!=='none'&&!cs.animationIterationCount.includes('infinite'))el.style.animation='none'}}
-function countFrom(root,prev){
-  for(const el of $$('[data-count]',root)){const to=+el.dataset.count,suf=el.dataset.suf||'',d1=el.dataset.fmt==='d1',from=prev.get(statKey(el));
-    const fmt=v=>(d1?(Math.round(v*10)/10).toLocaleString('pt-BR'):nf(v))+suf;
-    if(RM.matches||from==null||from===to){el.textContent=fmt(to);continue}
-    const t0=performance.now(),D=700;
-    const f=now=>{const k=Math.min(1,(now-t0)/D),e=1-Math.pow(1-k,3);el.textContent=fmt(from+(to-from)*e);if(k<1)requestAnimationFrame(f)};
-    el.textContent=fmt(from);requestAnimationFrame(f)}
+/* troca de ouvidas/curtidas e de salvas/todas: mesma transição da navegação pelo menu
+   (crossfade da página e animações de entrada), depois que o seletor termina de deslizar */
+function swapView(mut,after){
+  const doit=()=>{mut();VIEWS[route]();shell();stagger();countUps($('#main'));after&&after()};
+  setTimeout(()=>{if(document.startViewTransition&&!RM.matches)document.startViewTransition(doit);else doit()},RM.matches?0:160);
 }
 
 /* ================= A · entrada ================= */
@@ -1909,7 +1891,7 @@ VIEWS.biblioteca=()=>{
   ${dd('sort',{label:'Ordenar',title:'Ordenar por',pre:'Ordenar:',minW:240,items:SORTM.map(k=>[k,SORTS[k]]),val:L.sort+':'+L.dir,labOf:v=>SORTS[v]||'',on:v=>{const[a,d]=v.split(':');L.sort=a;L.dir=+d;L.page=0;libTable()}})}</div>
  <div id="libt"></div>
 </div></section>`);
-  initSegs($('#main'),(n,v)=>{L.only=v;L.page=0;L.year='';if(v==='all'&&L.sort.startsWith('added'))L.sort='plays',L.dir=-1;if(v==='saved'&&M.saved.some(s=>s.added!=null))L.sort='added',L.dir=-1;VIEWS.biblioteca();$('#q').focus({preventScroll:true})});
+  initSegs($('#main'),(n,v)=>{if(n!=='only')return;swapView(()=>{L.only=v;L.page=0;L.year='';if(v==='all'&&L.sort.startsWith('added'))L.sort='plays',L.dir=-1;if(v==='saved'&&M.saved.some(s=>s.added!=null))L.sort='added',L.dir=-1})});
   let tq;$('#q').oninput=e=>{L.q=e.target.value;$('#qx').classList.toggle('on',!!L.q);clearTimeout(tq);tq=setTimeout(()=>{L.page=0;libTable()},140)};
   $('#qx').onclick=()=>{L.q='';$('#q').value='';$('#qx').classList.remove('on');L.page=0;libTable();$('#q').focus()};
   libTable(true);
