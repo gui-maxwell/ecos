@@ -759,6 +759,29 @@ body.has-mp #main{padding-bottom:96px}
 }
 .toast .t .tlink{display:flex;width:max-content}
 @media (max-width:760px){body.has-mp .toasts{bottom:calc(156px + env(safe-area-inset-bottom))}}
+/* tocar uma faixa da lista */
+.nw{position:relative;display:grid;place-items:center;min-width:20px;height:24px}
+.nw .n{transition:opacity .15s}
+.rp{position:absolute;left:50%;top:50%;width:28px;height:28px;margin:-14px 0 0 -14px;border:0;border-radius:50%;background:var(--pri);color:#fff;display:grid;place-items:center;cursor:pointer;opacity:0;transform:scale(.6);transition:opacity .18s,transform .3s var(--spring),filter .2s;z-index:1}
+.rp .ico{width:14px;height:14px}
+.rp:hover{filter:brightness(1.1);transform:scale(1.08)!important}.rp:active{transform:scale(.9)!important}
+li:hover>.nw .rp,.rp:focus-visible{opacity:1;transform:scale(1)}
+li:hover>.nw .n{opacity:0}
+.rp.busy{opacity:1;transform:scale(1);animation:rpbusy .8s ease-in-out infinite alternate}
+@keyframes rpbusy{to{filter:brightness(1.25);transform:scale(.9)}}
+li.np>.nw .rp{background:var(--pri)}
+.aw{position:relative;flex:none;display:block;line-height:0}
+.rp.on-art{left:0;top:0;width:40px;height:40px;margin:0;border-radius:6px;background:rgba(0,0,0,.45);transform:none;opacity:0}
+.rp.on-art .ico{width:16px;height:16px}
+.tbl tbody tr:hover .rp.on-art,.tbl tbody tr.np .rp.on-art,.rp.on-art:focus-visible{opacity:1}
+.rp.on-art:hover{transform:none!important;background:rgba(0,0,0,.6)}
+.tbl tbody tr.now b{color:var(--pri-tx)}
+.tbl tbody tr.now{background:color-mix(in srgb,var(--pri) 6%,transparent)}
+@media (hover:none){
+ .nw .n{opacity:0}.nw .rp{opacity:1;transform:none;background:none;color:var(--pri-tx)}
+ li.now>.nw .n{opacity:1}li.now>.nw .rp{opacity:0}
+ .rp.on-art{display:none}
+}
 
 </style>
 </head>
@@ -1647,6 +1670,11 @@ function ctxOf(kind,ref){
   const M=S.M;
   if(kind==='fase'){const e=discs(M)[ref];if(!e)return null;return{kind,ref,id:'fase:'+e.artist+':'+e.from,label:'Fase '+e.artist,name:`Ecos · Fase ${e.artist} (${yrsLab(e)})`,keys:n=>phaseKeys(e,n),opts:[[6,'Lado A'],[20,'Top 20 da fase']]}}
   if(kind==='dia'){const d=new Date(fromD(ref));const lab=d.getDate()+' de '+MESL[d.getMonth()]+' de '+d.getFullYear();return{kind,ref,id:'dia:'+ref,label:d.getDate()+' '+MES[d.getMonth()]+' '+d.getFullYear(),name:'Ecos · '+lab,keys:()=>dayKeys(ref),opts:null}}
+  if(kind==='mes'){const [mk,mode]=String(ref).split(':');const m=+mk;const Mo=M.months.get(m);const lab=MES[m%12]+' '+Math.floor(m/12);
+    const keys=()=>mode==='s'?(M.savedMonths.get(m)||[]).slice().sort((a,b)=>b.added-a.added).slice(0,20).map(s=>s.k):Mo?top(Mo.trk,20).map(([k])=>k):[];
+    return{kind,ref,id:'mes:'+ref,label:'Mês de '+lab,keys,opts:null}}
+  if(kind==='lib'){const keys=$$('#libt tbody tr[data-k]').map(t=>t.dataset.k);return{kind,ref,id:'lib:'+keys.length+':'+keys.slice(0,3).join('|'),label:'Biblioteca',keys:()=>keys,opts:null,fresh:1}}
+  if(kind==='one'){const k=String(ref);return{kind,ref,id:'one:'+k,label:'Música',keys:()=>[k],opts:null}}
   return null;
 }
 const plSaved=()=>{try{return JSON.parse(ls.get('ecos_pl')||'{}')}catch(e){return{}}};
@@ -1731,9 +1759,10 @@ async function remoteDevice(){
   const d=ds.find(x=>x.is_active&&!x.is_restricted)||ds.find(x=>!x.is_restricted);
   if(d){PL.dev=d.id;PL.mode='remote';PL.devName=d.name}return d||null;
 }
-async function playCtx(kind,ref,btn){
+async function playCtx(kind,ref,btn,startK){
   const c=ctxOf(kind,ref);if(!c)return;
-  if(PL.ctx&&PL.ctx.id===c.id&&PL.st){return togglePlay()}
+  if(PL.ctx&&PL.ctx.id===c.id&&PL.st&&(!startK||PL.st.k===startK))return togglePlay();
+  if(PL.ctx&&PL.ctx.id===c.id&&PL.st&&startK&&PL.dev){const i=PL.list.findIndex(x=>x.k===startK);if(i>=0){try{await apiW('PUT','/me/player/play?device_id='+encodeURIComponent(PL.dev),{uris:PL.list.map(x=>x.uri),offset:{position:i}});if(PL.mode==='remote')setTimeout(pollRemote,700)}catch(e){toast({type:'err',title:'Não deu para tocar',desc:String(e.message||e)})}return}}
   if(!hasLink())return needConn('Conecte a conta para tocar aqui','O player usa a sua conta do Spotify para tocar as músicas dentro do Ecos.',btn);
   if(!hasScope('streaming'))return needConn('Falta uma permissão','Para tocar as músicas dentro do Ecos, conecte a conta de novo e aceite a nova permissão no Spotify.',btn);
   if(PL.sdk)try{PL.sdk.activateElement()}catch(e){}
@@ -1745,14 +1774,16 @@ async function playCtx(kind,ref,btn){
     let p=await loadSDK();if(PL.sdk)try{PL.sdk.activateElement()}catch(e){}
     if(PL.noPremium){restore();toast({type:'info',title:'O player precisa do Spotify Premium',desc:'Você ainda pode salvar a lista como playlist e ouvir no app do Spotify.',ms:7000});refreshPlayButtons();return}
     if(!p||!PL.dev){const d=await remoteDevice();if(!d){restore();toast({type:'info',title:'Nenhum aparelho para tocar',desc:'Este navegador não toca Spotify. Abra o app do Spotify no celular ou no computador e toque em Tocar de novo.',ms:8000});return}}
+    const at=startK?items.findIndex(x=>x.k===startK):0;
+    if(startK&&at<0)throw new ApiErr('não achei essa música no Spotify',404);
     PL.ctx=c;PL.list=items;
-    await apiW('PUT','/me/player/play?device_id='+encodeURIComponent(PL.dev),{uris:items.map(x=>x.uri)});
+    await apiW('PUT','/me/player/play?device_id='+encodeURIComponent(PL.dev),{uris:items.map(x=>x.uri),offset:{position:Math.max(0,at)}});
     if(PL.mode==='remote'){setTimeout(pollRemote,700);startPoll()}
     if(btn)btn.disabled=false;showMini();refreshPlayButtons();
     if(PL.mode==='remote')toast({type:'info',title:'Tocando em '+(PL.devName||'outro aparelho'),desc:'Este navegador não toca Spotify, então o Ecos mandou a música para o seu Spotify aberto.',ms:6000});
   }catch(err){
     restore();PL.ctx=null;
-    toast({type:'err',title:'Não deu para tocar',desc:err.st===403?'O Spotify recusou. O player precisa de Premium e da conta liberada no app do Ecos.':err.st===404?'Abra o Spotify em algum aparelho e tente de novo.':String(err.message||err),ms:7000});
+    toast({type:'err',title:'Não deu para tocar',desc:err.st===403?'O Spotify recusou. O player precisa de Premium e da conta liberada no app do Ecos.':err.st===404?(String(err.message||'').includes('achei')?'Não achei essa música no Spotify.':'Abra o Spotify em algum aparelho e tente de novo.'):String(err.message||err),ms:7000});
   }
 }
 function startPoll(){clearInterval(PL.poll);PL.poll=setInterval(()=>{if(document.visibilityState==='visible')pollRemote()},3000)}
@@ -1809,7 +1840,8 @@ function tick(){
 function markNow(){
   const k=PL.st&&PL.st.k,playing=PL.st&&!PL.st.paused;
   for(const el of $$('.now'))if(el.dataset.k!==k||!PL.ctx)el.classList.remove('now','np');
-  if(k&&PL.ctx)for(const el of $$('[data-k]'))if(el.dataset.k===k&&el.matches('#phase .tl li,#trk li,#tline button,#mon .tl li')){el.classList.add('now');el.classList.toggle('np',!!playing)}
+  if(k&&PL.ctx)for(const el of $$('[data-k]'))if(el.dataset.k===k&&el.matches('#phase .tl li,#trk li,#tline button,#mon .tl li,#libt tbody tr')){el.classList.add('now');el.classList.toggle('np',!!playing)}
+  for(const b of $$('.rp')){const on=!!(playing&&k&&b.dataset.k===k);if(b.dataset.on!==String(on)){b.dataset.on=on;b.innerHTML=ic(on?'pause':'play','sm');b.setAttribute('aria-label',on?'Pausar':'Tocar esta música')}}
   for(const d of $$('.disc'))d.classList.toggle('spinning',!!(playing&&PL.ctx&&PL.ctx.kind==='fase'&&+d.dataset.i===PL.ctx.ref));
   for(const d of $$('.disc .cap .badge'))d.textContent=PL.ctx&&PL.ctx.kind==='fase'&&+d.closest('.disc').dataset.i===PL.ctx.ref?'Tocando':'Aberto';
 }
@@ -1824,6 +1856,15 @@ ACTS.playctx=a=>playCtx(a.dataset.kind,+a.dataset.ref,a);
 document.addEventListener('keydown',e=>{if(e.code==='Space'&&PL.ctx&&!/INPUT|TEXTAREA|SELECT|BUTTON/.test(document.activeElement?.tagName||'')&&!stack.length){e.preventDefault();togglePlay()}});
 /* carrega o player cedo para o primeiro toque já tocar */
 function warmPlayer(){if(CAN&&!S.demo&&hasLink()&&hasScope('streaming'))loadSDK()}
+
+/* ---------- tocar uma faixa da lista ---------- */
+const canRowPlay=()=>CAN&&!S.demo&&!PL.noPremium;
+function rp(kind,ref,k,cls=''){if(!canRowPlay())return'';return`<button type="button" class="rp${cls?' '+cls:''}" data-kind="${kind}" data-ref="${esc(String(ref))}" data-k="${esc(k)}" aria-label="Tocar esta música">${ic('play','sm')}</button>`}
+const nw=(n,kind,ref,k)=>`<span class="nw"><span class="n">${n}</span>${rp(kind,ref,k)}</span>`;
+document.addEventListener('click',e=>{const b=e.target.closest('.rp');if(!b)return;e.stopPropagation();e.preventDefault();
+  if(b.dataset.busy)return;b.dataset.busy=1;b.classList.add('busy');
+  playCtx(b.dataset.kind,b.dataset.kind==='fase'||b.dataset.kind==='dia'?+b.dataset.ref:b.dataset.ref,null,b.dataset.k).finally(()=>{delete b.dataset.busy;b.classList.remove('busy')})},true);
+ACTS.playone=a=>playCtx('one',a.dataset.k,a);
 
 /* ================= D · discografia ================= */
 const demoBanner=()=>S.demo?`<div class="banner">${ic('spark')}<span>Você está vendo dados de exemplo, com artistas inventados.</span><button class="btn pri sm" data-go="conectar">Carregar meus dados</button></div>`:'';
@@ -1901,7 +1942,7 @@ function phaseHTML(){
   ${d.sv.length?`<div><dt>Curtidas nessa fase</dt><dd>${plural(d.sv.length,'música salva','músicas salvas')}</dd></div>`:''}</dl>
   <button class="btn str sm" style="margin-top:18px" data-act="eraWave">Ver na faixa da vida ${ic('arr','sm')}</button></div>
   <div class="ph-swap"><div class="lado"><h4 class="h4">Lado A</h4><span>${hasP?'mais tocadas na fase':'salvas na fase'}</span></div>
-  <ol class="tl wa">${tr.map((x,i)=>`<li data-k="${esc(x.k)}" style="cursor:pointer"><span class="n">${i+1}</span>${art(x.k,'sm')}<span style="min-width:0"><b>${esc(x.t)}</b><small>${esc(x.s)}</small></span><span class="v">${esc(x.v)}</span></li>`).join('')||'<li class="nil"><span></span><span class="muted">Sem músicas nessa fase.</span><span></span></li>'}</ol></div>`;
+  <ol class="tl wa">${tr.map((x,i)=>`<li data-k="${esc(x.k)}" style="cursor:pointer">${nw(i+1,'fase',S.era,x.k)}${art(x.k,'sm')}<span style="min-width:0"><b>${esc(x.t)}</b><small>${esc(x.s)}</small></span><span class="v">${esc(x.v)}</span></li>`).join('')||'<li class="nil"><span></span><span class="muted">Sem músicas nessa fase.</span><span></span></li>'}</ol></div>`;
 }
 document.addEventListener('click',e=>{const li=e.target.closest('#phase .tl li[data-k]');if(li)openTrack(li.dataset.k)});
 ACTS.openNow=()=>{const D=discs(S.M);if(S.era===D.length-1)centerDisc(S.era,true);selectEra(D.length-1);$('#shelfhead').scrollIntoView({behavior:RM.matches?'auto':'smooth'})};
@@ -2034,8 +2075,8 @@ function monthPanel(swap){
   const mx=arts[0]?.[1]||1;
   c2+=arts.length?`<ul class="bars">${arts.map(([a,v,l],i)=>`<li><div class="r"><b style="font-weight:500">${esc(a)}</b><span>${l}</span></div><div class="tr"><i style="width:${(v/mx*100).toFixed(1)}%;animation-delay:${i*60}ms"></i></div></li>`).join('')}</ul>`:'<p class="muted" style="margin-top:10px">Sem nada neste mês.</p>';c2+='</div>';
   let c3=`<div${cls}>`;
-  if(h&&Mo&&Mo.trk.size)c3+=`<span class="lab">Mais tocadas</span><ol class="tl wa" style="margin-top:4px">${top(Mo.trk,4).map(([k,v],i)=>{const T=M.tracks.get(k);return`<li data-k="${esc(k)}" style="cursor:pointer"><span class="n">${i+1}</span>${art(k,'sm')}<span style="min-width:0"><b>${esc(T.track)}</b><small>${esc(T.artist)}</small></span><span class="v">${v}×</span></li>`}).join('')}</ol>`;
-  else if(sv.length)c3+=`<span class="lab">Salvas neste mês</span><ol class="tl wa" style="margin-top:4px">${sv.slice(0,4).map((s,i)=>`<li data-k="${esc(s.k)}" style="cursor:pointer"><span class="n">${i+1}</span>${art(s.k,'sm')}<span style="min-width:0"><b>${esc(s.track)}</b><small>${esc(s.artist)}</small></span><span class="v">${new Date(s.added).getDate()} ${MES[mk%12]}</span></li>`).join('')}</ol>`;
+  if(h&&Mo&&Mo.trk.size)c3+=`<span class="lab">Mais tocadas</span><ol class="tl wa" style="margin-top:4px">${top(Mo.trk,4).map(([k,v],i)=>{const T=M.tracks.get(k);return`<li data-k="${esc(k)}" style="cursor:pointer">${nw(i+1,'mes',mk+':h',k)}${art(k,'sm')}<span style="min-width:0"><b>${esc(T.track)}</b><small>${esc(T.artist)}</small></span><span class="v">${v}×</span></li>`}).join('')}</ol>`;
+  else if(sv.length)c3+=`<span class="lab">Salvas neste mês</span><ol class="tl wa" style="margin-top:4px">${sv.slice(0,4).map((s,i)=>`<li data-k="${esc(s.k)}" style="cursor:pointer">${nw(i+1,'mes',mk+':s',s.k)}${art(s.k,'sm')}<span style="min-width:0"><b>${esc(s.track)}</b><small>${esc(s.artist)}</small></span><span class="v">${new Date(s.added).getDate()} ${MES[mk%12]}</span></li>`).join('')}</ol>`;
   else c3+=`<span class="lab">Mais tocadas</span><p class="muted" style="margin-top:10px">Nada por aqui.</p>`;
   el.innerHTML=c1+c2+c3+'</div>';covHydrate(el);
 }
@@ -2103,7 +2144,7 @@ function renderDay(swap){
   const j2=$('[data-jump2]');if(j2)j2.onclick=()=>jump('rand');
 }
 ACTS.nextDay=()=>{S.day=S._next;renderDay(true)};
-function trkItems(ps,a,b){return ps.slice(a,b).map((p,i)=>`<li data-i="${a+i}" data-k="${esc(key(p.track,p.artist))}" style="cursor:pointer;animation-delay:${Math.min(i*25,300)}ms"><span class="n">${a+i+1}</span>${art(key(p.track,p.artist),'sm')}<span style="min-width:0"><b>${esc(p.track)}</b><small>${esc(p.artist)}${p.skip?' · pulou':''}</small></span><time>${hm(Math.max(p.t-p.ms,fromD(S.day)))}</time></li>`).join('')}
+function trkItems(ps,a,b){return ps.slice(a,b).map((p,i)=>`<li data-i="${a+i}" data-k="${esc(key(p.track,p.artist))}" style="cursor:pointer;animation-delay:${Math.min(i*25,300)}ms">${nw(a+i+1,'dia',S.day,key(p.track,p.artist))}${art(key(p.track,p.artist),'sm')}<span style="min-width:0"><b>${esc(p.track)}</b><small>${esc(p.artist)}${p.skip?' · pulou':''}</small></span><time>${hm(Math.max(p.t-p.ms,fromD(S.day)))}</time></li>`).join('')}
 function layoutDayChart(anim){
   const el=$('#tline');if(!el)return;const ps=S.M.byDay.get(S.day)||[],t0=fromD(S.day);
   el.innerHTML=ps.map((p,i)=>{const s=Math.max(0,(p.t-p.ms-t0)/DAY),e=Math.min(1,(p.t-t0)/DAY);return`<button data-i="${i}" data-k="${esc(key(p.track,p.artist))}" class="${p.skip?'sk':''}" style="left:${(s*100).toFixed(3)}%;width:${Math.max(.18,(e-s)*100).toFixed(3)}%;background:${S.dayCol(p.artist)};${anim?`animation-delay:${Math.min(i*12,500)}ms`:'animation:none'}" aria-label="${hm(p.t-p.ms)} ${esc(p.track)}, ${esc(p.artist)}"></button>`}).join('');
@@ -2194,7 +2235,7 @@ function libTable(){
   const el=$('#libt');
   if(!rows.length){el.innerHTML=empty('search',L.q?`Nenhuma música encontrada para “${esc(L.q)}”${L.year?' em '+L.year:''}`:'Nada por aqui','Tente outro termo, troque o ano'+(sm?' ou procure em todas as ouvidas.':'.'),`<button class="btn str" data-act="libClear">Limpar filtros</button>${sm&&M.tracks.size?'<button class="btn lite" data-act="libAll">Buscar em todas as ouvidas</button>':''}`);return}
   el.innerHTML=`<table class="tbl"><thead><tr>${th('name','Música')}${th(sm?'added':'added','Salva em')}${th('rel','Lançamento')}${th('first','1ª escuta')}${th('last','Última escuta')}${th('plays','Reproduções')}</tr></thead>
-  <tbody>${pg.map((r,i)=>`<tr data-k="${esc(r.k)}" tabindex="0" style="animation-delay:${Math.min(i*14,280)}ms"><td><div class="tc">${art(r.k)}<div><b>${esc(r.track)}</b><small>${esc(r.artist)}${r.album?' · '+esc(r.album):''}</small></div></div></td><td class="${r.added==null?'ns':''}">${r.added!=null?fd(r.added):sm?'sem data':'não salva'}</td><td>${relF(r)}</td><td>${fd(r.first)||'–'}</td><td>${fd(r.last)||'–'}</td><td class="num">${r.plays?nf(r.plays):'–'}</td></tr>`).join('')}</tbody></table>
+  <tbody>${pg.map((r,i)=>`<tr data-k="${esc(r.k)}" tabindex="0" style="animation-delay:${Math.min(i*14,280)}ms"><td><div class="tc"><span class="aw">${art(r.k)}${rp('lib',0,r.k,'on-art')}</span><div><b>${esc(r.track)}</b><small>${esc(r.artist)}${r.album?' · '+esc(r.album):''}</small></div></div></td><td class="${r.added==null?'ns':''}">${r.added!=null?fd(r.added):sm?'sem data':'não salva'}</td><td>${relF(r)}</td><td>${fd(r.first)||'–'}</td><td>${fd(r.last)||'–'}</td><td class="num">${r.plays?nf(r.plays):'–'}</td></tr>`).join('')}</tbody></table>
   <div class="pager"><span class="muted">Página ${L.page+1} de ${pages}</span><div class="pg">
    <button data-pg="${L.page-1}" ${L.page?'':'disabled'} aria-label="Página anterior">${ic('chl','sm')}</button>
    ${pageNums(L.page,pages).map(p=>p==='…'?'<button class="pn" disabled>…</button>':`<button class="pn" data-pg="${p}"${p===L.page?' aria-current="page"':''}>${p+1}</button>`).join('')}
@@ -2230,7 +2271,7 @@ function openTrack(k,anchor){
   </dl>${chart}
   ${era?`<h4 class="h4" style="margin-top:24px">Faz parte da fase</h4><div style="margin-top:8px"><span class="badge b">${esc(era.artist)} · ${qLab(era.from)} – ${qLab(era.to,1)}</span></div>`:''}
   ${T&&T.gap>YEAR?`<div class="alert" style="margin-top:20px">${ic('refresh')}<span>Redescoberta: ficou ${dur(T.gap)} sem tocar e voltou em ${fd(T.gapTo)}.</span></div>`:''}</div>
-  <div class="ft">${T?`<button class="btn str" data-act="firstDay" data-t="${T.first}">Ver 1ª escuta no dia</button>`:''}<a class="btn pri" href="${spOpen(k,name,artN)}" target="_blank" rel="noopener">Abrir no Spotify ${ic('ext','sm')}</a></div>`,{label:name,anchor});
+  <div class="ft">${T?`<button class="btn str" data-act="firstDay" data-t="${T.first}">Ver 1ª escuta no dia</button>`:''}${canRowPlay()?`<button class="btn str" data-act="playone" data-k="${esc(k)}">${ic('play','sm')}Tocar</button>`:''}<a class="btn pri" href="${spOpen(k,name,artN)}" target="_blank" rel="noopener">Abrir no Spotify ${ic('ext','sm')}</a></div>`,{label:name,anchor});
   covHydrate(o.p);
   return o;
 }
